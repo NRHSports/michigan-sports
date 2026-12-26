@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Michigan sports board</title>
-<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, game video recaps, division and conference standings, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
+<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, game video recaps, division and conference standings, the NFL playoff picture, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -46,8 +46,11 @@ th:first-child,td:first-child{text-align:left}tr.me td{background:var(--mine);fo
 .vid i::after{content:"";border-left:16px solid var(--t);border-block:10px solid transparent;margin-left:4px}
 video{width:100%;max-height:70vh;background:#000;margin-bottom:16px}
 .news a{display:block;padding:11px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}.news a:hover b{text-decoration:underline}
+.po{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px;margin:18px 0 12px}h3{font-size:22px;line-height:1.2;margin-bottom:6px}
+.sd{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 10px}.sd small{color:var(--soft);font-size:14px}.sd.me{background:var(--mine);font-weight:600}
+.mt{border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:10px}.mt .sd+.sd{border-top:1px solid var(--line)}.hunt{margin-top:16px}
 footer{border-top:1px solid var(--line);padding-block:20px;color:var(--soft);font-size:14px}
-@media(max-width:720px){.duo,.cols{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
+@media(max-width:720px){.duo,.cols{grid-template-columns:minmax(0,1fr)}.po{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
 </style></head><body>
 <header><div class="in"><h1>Michigan sports board</h1><div><span id="status" role="status">Getting scores…</span> <button id="refresh">Refresh</button></div></div>
 <nav aria-label="Teams"><div class="in" id="tabs"></div></nav></header>
@@ -93,6 +96,11 @@ async function mlbVideos(t,g){const day=new Date(g.date).toLocaleDateString('en-
  const r=await fetch(`https://statsapi.mlb.com/api/v1/schedule?sportId=1&teamId=${t.mlb}&date=${day}&hydrate=game(content(highlights(highlights)))`,{signal:AbortSignal.timeout(15000)});if(!r.ok)return[];
  const near=x=>Math.abs(new Date(x.gameDate)-new Date(g.date)),m=((await r.json()).dates||[]).flatMap(d=>d.games).sort((a,b)=>near(a)-near(b))[0];
  return(m?.content?.highlights?.highlights?.items||[]).map(v=>({title:v.headline,secs:String(v.duration||'').split(':').reduce((a,b)=>a*60+ +b,0),src:v.playbacks?.find(p=>p.name==='mp4Avc')?.url||'',web:'https://www.mlb.com/video/'+encodeURIComponent(v.slug),top:(v.keywordsAll||[]).some(k=>k.value==='mlb_recap')}))}
+// NFL only: both conferences in seed order. Needs half a season played, before that seeds mean little.
+function playoffs(j,t){const v=(e,n)=>e.stats?.find(s=>s.name===n),now=new Date().getMonth()+1;
+ const C=(j.children||[]).map(c=>({name:c.abbreviation||c.name,teams:(c.children||[]).flatMap(d=>(d.standings?.entries||[]).map(e=>({id:String(e.team.id),name:e.team.shortDisplayName||e.team.displayName,rec:v(e,'overall')?.displayValue||'',seed:+v(e,'playoffSeed')?.displayValue||99,back:v(e,'gamesBehind')?.displayValue||'',mark:v(e,'clincher')?.displayValue||'',note:v(e,'clincher')?.description||'',played:['wins','losses','ties'].reduce((a,k)=>a+(+v(e,k)?.displayValue||0),0)}))).sort((a,b)=>a.seed-b.seed)}));
+ const all=C.flatMap(c=>c.teams);if(C.length!==2||all.some(x=>x.played<8)||(now>2&&now<11)||C.some(c=>c.teams.slice(0,7).some((x,i)=>x.seed!==i+1)))return null;
+ C.sort((a,b)=>b.teams.some(x=>x.id===t.id)-a.teams.some(x=>x.id===t.id));return{final:all.every(x=>x.played>=17),conf:C}}
 async function detail(t,id){const j=await get(`site/v2/sports/${t.path}/summary?event=${id}`);const g=game({id,...j.header,competitions:j.header?.competitions},t.id);
  const vids=(j.videos||[]).map(v=>({title:v.headline||v.description||'Video',secs:v.duration||0,src:v.links?.source?.HD?.href||v.links?.source?.href||v.links?.mobile?.source?.href||'',web:v.links?.web?.href||''}));
  if(t.mlb&&g)vids.push(...await mlbVideos(t,g).catch(()=>[]));
@@ -106,7 +114,7 @@ async function team(t){const base=`site/v2/sports/${t.path}/`;
  // The regular-season reply carries the record line, e.g. 10-5 and 2nd in NFC North.
  const info=sch.map(r=>r.value?.team).find(x=>x?.recordSummary)||{};
  const arts=(news.value?.articles||[]).filter(a=>a.links?.web?.href);
- const d={clips:arts.filter(a=>/game highlights/i.test(a.headline)).map(a=>({title:a.headline,secs:0,src:'',web:a.links.web.href,at:a.published})),record:info.recordSummary||'',place:info.standingSummary||'',games,
+ const d={po:t.cols==='nfl'&&stand.value?playoffs(stand.value,t):null,clips:arts.filter(a=>/game highlights/i.test(a.headline)).map(a=>({title:a.headline,secs:0,src:'',web:a.links.web.href,at:a.published})),record:info.recordSummary||'',place:info.standingSummary||'',games,
   news:arts.filter(a=>!/game highlights/i.test(a.headline)).slice(0,8).map(a=>({title:a.headline,url:a.links.web.href,at:a.published})),table:stand.value?table(stand.value,t,parseInt(info.standingSummary)):null};
  // The summary feed is fresher than the schedule, so it also corrects the live score.
  const want=[...games.filter(g=>g.state==='in'||(g.state==='pre'&&!g.off&&new Date(g.date)<Date.now()&&Date.now()-new Date(g.date)<864e5)),...games.filter(g=>g.done&&!g.off).slice(-3)];
@@ -130,7 +138,7 @@ const espn=(t,g)=>`https://www.espn.com/${t.site}/game/_/gameId/${encodeURICompo
 function field(t,home){const d=S.data[t.key];const title=home?`<h2><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2>${esc(t.name)}</h2>`;
  if(!d)return `<section class="field ${t.key}"><div class="in">${title}<p>Scores for this team didn’t load. Try Refresh.</p></div></section>`;
  const g=last(d),n=next(d),row=(x,o)=>`<div class="${g.done&&!x.win&&o.win?'lost':''}">${x.rank?'#'+x.rank+' ':''}${esc(x.name)}</div><div class="num ${g.done&&!x.win&&o.win?'lost':''}">${esc(x.score??'–')}</div>`;
- return `<section class="field ${t.key}"><div class="in"><div class="top">${title}<p>${esc([d.record,d.place].filter(Boolean).join(', '))}</p></div><div class="duo"><div>${g?`<p class="lab">${g.state==='in'?'Live now: '+esc(g.detail):`${g.us.win?'Won':g.them.win?'Lost':'Final'} ${day(g,{weekday:'long',month:'long',day:'numeric'})}`}</p><div class="score">${g.us.home?row(g.them,g.us)+row(g.us,g.them):row(g.us,g.them)+row(g.them,g.us)}</div>${home?`<a class="btn" href="#${t.key}">Recap, standings and more</a>`:''}`:'<p>No games played yet this season.</p>'}</div>
+ return `<section class="field ${t.key}"><div class="in"><div class="top">${title}<p>${esc([d.record,d.place,d.po?`No. ${mine(d.po,t).me.seed} seed`:''].filter(Boolean).join(', '))}</p></div><div class="duo"><div>${g?`<p class="lab">${g.state==='in'?'Live now: '+esc(g.detail):`${g.us.win?'Won':g.them.win?'Lost':'Final'} ${day(g,{weekday:'long',month:'long',day:'numeric'})}`}</p><div class="score">${g.us.home?row(g.them,g.us)+row(g.us,g.them):row(g.us,g.them)+row(g.them,g.us)}</div>${home?`<a class="btn" href="#${t.key}">Recap, standings and more</a>`:''}`:'<p>No games played yet this season.</p>'}</div>
  <div class="next">${n?`<p class="lab">Next game</p><p class="num">${esc(vs(n))}</p><p>${day(n,{weekday:'long',month:'long',day:'numeric'})}, ${time(n)}</p><p>${esc([n.where,n.tv].filter(Boolean).join(' · '))}</p>${n.note?`<p>${esc(n.note)}</p>`:''}`:'<p class="lab">Next game</p><p>Nothing on the schedule yet.</p>'}</div></div></div></section>`}
 function recap(t,g){const raw=S.games[t.key+g.id],clips=(S.data[t.key].clips||[]).filter(c=>c.title.includes(g.them.full)&&Math.abs(new Date(c.at)-new Date(g.date)-9e6)<864e5);
  const x=clips.length&&raw!=='wait'?{...raw,vids:[...clips,...(raw?.vids||[])]}:raw,len=s=>s?`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,'0')}`:'';
@@ -147,10 +155,17 @@ function page(t){const d=S.data[t.key];if(!d)return field(t);
  const g=past.find(x=>x.id===S.open[t.key])||last(d);
  const list=(a,k,f)=>(S.all[t.key+k]?a:a.slice(0,6)).map(f).join('')+(a.length>6&&!S.all[t.key+k]?`<button class="more" data-all="${t.key+k}">Show all ${a.length}</button>`:'');
  return field(t)+`<div class="in cols">${g?`<section class="wide" id="recap"><h2>Recap: ${esc(vs(g))}, ${day(g)}</h2>${recap(t,g)}</section>`:''}
+ ${d.po?picture(t,d.po):''}
  <section><h2>${esc(d.table?.name||'')} standings</h2>${standings(t,d)}</section>
  <section class="news"><h2>Headlines</h2>${d.news.map(n=>`<a href="${safe(n.url)}"><b>${esc(n.title)}</b><br><span class="soft">${n.at?new Date(n.at).toLocaleDateString([],{month:'short',day:'numeric'}):''}</span></a>`).join('')||'<p>No headlines right now.</p>'}</section>
  <section><h2>Results</h2><p class="soft">Pick a game to see its recap.</p>${list(past,'p',g=>`<button class="g" data-game="${esc(g.id)}"><small>${day(g)}</small><span>${esc(vs(g))}</span><b>${g.off?esc(g.detail):`${g.state==='in'?'Live':g.us.win?'W':g.them.win?'L':'T'} ${esc(g.us.score)}–${esc(g.them.score)}`}</b></button>`)||'<p>No results yet.</p>'}</section>
  <section><h2>Coming up</h2>${list(soon,'s',g=>`<div class="g"><small>${day(g)}</small><span>${esc(vs(g))}<br><small>${esc(g.tv||g.where)}</small></span><b>${g.off?esc(g.detail):time(g)}</b></div>`)||'<p>Nothing on the schedule yet.</p>'}</section></div>`}
+function mine(po,t){const c=po.conf[0],me=c.teams.find(x=>x.id===t.id),s=me.seed,o=c.teams[8-s];
+ const status=me.mark==='e'?'eliminated from the playoffs':me.mark?(/division/i.test(me.note)?'clinched the division':/berth/i.test(me.note)?'clinched a playoff spot':me.note.toLowerCase()):s<8?'in a playoff spot, not clinched yet':'outside the playoff spots';
+ return{me,line:`${me.name}: No. ${s} in the ${c.name}, ${status}.`,game:s===1?'They would get a first-round bye.':s<8?`First round: ${s<5?'home against':'at'} the ${o.name}.`:''}}
+function picture(t,po){const m=mine(po,t),row=x=>`<div class="sd ${x.id===t.id?'me':''}"><b>${x.seed}</b><span>${esc(x.name)}</span><small>${esc(x.rec)}${x.mark&&x.mark!=='e'?' · in':''}</small></div>`;
+ return `<section class="wide" id="playoffs"><h2>Playoff picture</h2><p><b>${esc(m.line)}</b> ${esc(m.game)}</p><p class="soft">${po.final?'Final regular-season seeds.':'If the season ended today.'} “In” means the team has clinched a playoff spot.</p>
+ <div class="po">${po.conf.map(c=>{const T=c.teams,hunt=T.slice(7).filter(x=>x.mark!=='e');return `<div><h3>${esc(c.name)}</h3><p class="soft">First-round bye</p>${row(T[0])}${[[1,6],[2,5],[3,4]].map(([a,b])=>`<div class="mt">${row(T[b])}${row(T[a])}</div>`).join('')}${hunt.length&&!po.final?`<p class="soft hunt">Still in the hunt</p>${hunt.map(row).join('')}`:''}</div>`}).join('')}</div><p class="soft">In each pairing, the lower team listed is at home.</p></section>`}
 const cur=()=>TEAMS.find(t=>'#'+t.key===location.hash);
 function draw(){const t=cur();$('#tabs').innerHTML=[{key:'all',tab:'All teams'},...TEAMS].map(x=>`<a href="#${x.key}" ${(t?.key||'all')===x.key?'aria-current="page"':''}>${x.tab}</a>`).join('');
  if(!Object.keys(S.data).length){if(!busy)$('#main').innerHTML='<p class="in" style="padding-block:40px">The scores didn’t load. Check your internet connection, then choose Refresh.</p>';return}
