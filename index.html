@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Michigan sports board</title>
-<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, game video recaps, division and conference standings, the NFL playoff picture, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, game video recaps, division and conference standings, the NFL playoff picture, next-game matchup previews, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png?v=2">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;700&family=Saira:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;700&family=Saira:wght@400;600&family=UnifrakturCook:wght@700&family=Squada+One&family=Alfa+Slab+One&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#14202b,#eef2f5);--soft:light-dark(#566370,#a5b1bc);--line:light-dark(#d5dbe0,#2c353d);--mine:light-dark(#fff1b8,#3d3510);--link:light-dark(#00599a,#7cc4f5)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -25,6 +25,11 @@ nav a[aria-current]{color:var(--ink);font-weight:600;border-color:currentColor}
 .field{background:var(--f);color:var(--t);padding-block:clamp(22px,3.5vw,44px)}
 .field a{color:inherit}.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 20px}
 .field h2{font-size:clamp(32px,5vw,48px)}.field h2 a{text-decoration:none}
+/* Each team's name in lettering that echoes its own: Old English, angular block, varsity slab. */
+.tigers h2.tm{font-family:UnifrakturCook,"Old English Text MT",serif;font-size:clamp(40px,6vw,60px)}.lions h2.tm{font-family:"Squada One",Impact,sans-serif;font-weight:400;font-size:clamp(40px,6vw,58px)}
+:is(.football,.basketball) h2.tm{font-family:"Alfa Slab One",Rockwell,serif;font-weight:400;font-size:clamp(28px,4.4vw,42px)}
+.odds{display:grid;grid-template-columns:1fr 1fr;font-weight:600;margin:16px 0 20px}.odds span:nth-child(2){text-align:right}.odds div{grid-column:1/-1;display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--line);margin:4px 0}.odds i{background:var(--f);border-right:2px solid var(--bg)}
+.pv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px}.pv h3{margin-top:4px}.pv td,.pv th{width:30%}.pv td:first-child,.pv th:first-child{width:40%}.pv td small{display:block;color:var(--soft);font-size:14px;font-weight:400}.pv .best{font-weight:600}
 .duo{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:20px 48px;margin-top:16px}
 .score{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;font-size:20px}
 .score .num{text-align:right;font-size:clamp(54px,8vw,92px);line-height:.95;font-variant-numeric:tabular-nums}
@@ -50,7 +55,7 @@ video{width:100%;max-height:70vh;background:#000;margin-bottom:16px}
 .sd{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 10px}.sd small{color:var(--soft);font-size:14px}.sd.me{background:var(--mine);font-weight:600}
 .mt{border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:10px}.mt .sd+.sd{border-top:1px solid var(--line)}.hunt{margin-top:16px}
 footer{border-top:1px solid var(--line);padding-block:20px;color:var(--soft);font-size:14px}
-@media(max-width:720px){.duo,.cols{grid-template-columns:minmax(0,1fr)}.po{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
+@media(max-width:720px){.duo,.cols{grid-template-columns:minmax(0,1fr)}.po,.pv{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
 </style></head><body>
 <header><div class="in"><h1>Michigan sports board</h1><div><span id="status" role="status">Getting scores…</span> <button id="refresh">Refresh</button></div></div>
 <nav aria-label="Teams"><div class="in" id="tabs"></div></nav></header>
@@ -67,7 +72,7 @@ const TEAMS=[
  {key:'tigers',name:'Detroit Tigers',tab:'Tigers',path:'baseball/mlb',site:'mlb',id:'6',mlb:116,query:'?level=3',cols:'mlb'}];
 const $=q=>document.querySelector(q), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const safe=u=>/^https:\/\//.test(u||'')?esc(u):'#';
-const S={data:{},games:{},open:{},all:{},saved:null,video:null}; window.BOARD=S;
+const S={data:{},games:{},open:{},all:{},saved:null,video:null,pre:{}}; window.BOARD=S;
 let snap=null,busy=false,timer;
 
 async function get(url){const r=await fetch(API+url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(r.status);return r.json()}
@@ -88,7 +93,7 @@ function table(j,t,place){let hit=null;const walk=n=>{(n.children||[]).forEach(w
   return{id:String(e.team.id),name:e.team.shortDisplayName||e.team.displayName,w:f('wins'),l:f('losses'),t:f('ties'),pct:f('winpercent'),gb:f('gamesbehind'),strk:f('streak'),diff:f('pointdifferential','differential'),all:f('total','overall'),conf:f('vsconf','vs. conf.'),seed:+f('playoffseed')||99}});
  const p=r=>{const[a,b,c=0]=String(r).split('-').map(Number);return a+b+c?(a+c/2)/(a+b+c):-1},rec=r=>t.cols==='college'?p(r.conf):p(`${r.w}-${r.l}-${r.t||0}`);
  rows.sort((a,b)=>rec(b)-rec(a)||(t.cols==='college'?p(b.all)-p(a.all):a.seed-b.seed));
-// Leagues break ties by rules the feed doesn't spell out; put our team where ESPN ranks it among equal records.
+// NFL ties follow the playoff seeds, which apply the real tiebreakers. Elsewhere, put our team where ESPN ranks it among equal records.
  const i=rows.findIndex(r=>r.id===t.id);if(place&&rows[place-1]&&rec(rows[place-1])===rec(rows[i]))rows.splice(place-1,0,...rows.splice(i,1));
  return{name:hit.name||hit.shortName||'',rows}}
 // ESPN rarely carries baseball video, so Tigers recaps come from MLB's own feed.
@@ -106,6 +111,24 @@ async function detail(t,id){const j=await get(`site/v2/sports/${t.path}/summary?
  if(t.mlb&&g)vids.push(...await mlbVideos(t,g).catch(()=>[]));
  const k=v=>v.top?2:/highlights|recap|condensed/i.test(v.title)?1:0;vids.sort((a,b)=>k(b)-k(a));
  return{game:g,vids,story:j.article?.headline?{title:j.article.headline,url:j.article.links?.web?.href||''}:null}}
+// Matchup preview for the next game. Returns null until ESPN has something specific to this game.
+const STATS=[['totalPointsPerGame','Points per game'],['totalPointsPerGameAllowed','Points allowed',1],['passingYardsPerGame','Passing yards'],['rushingYardsPerGame','Rushing yards'],['passingYardsPerGameAllowed','Passing yards allowed',1],['rushingYardsPerGameAllowed','Rushing yards allowed',1],['avgPoints','Points per game'],['avgPointsAgainst','Points allowed',1],['fieldGoalPct','Field goal %'],['threePointFieldGoalPct','3-point %'],['avgRebounds','Rebounds'],['avgAssists','Assists'],['avgTotalTurnovers','Turnovers',1]];
+async function preview(t,g){const old=S.pre[g.id];if(old&&Date.now()-old.got<6e5)return old.p;
+ const j=await get(`site/v2/sports/${t.path}/summary?event=${g.id}`),us=t.id,them=g.them.id;
+ const of=(list,id)=>(list||[]).find(x=>String(x.team?.id)===id),two=f=>[f(us),f(them)],comp=j.header?.competitions?.[0]?.competitors||[];
+ const pr=[j.predictor?.homeTeam,j.predictor?.awayTeam].find(x=>String(x?.id)===us)?.gameProjection,a=j.article?.type==='Preview'?j.article:null;
+ const soon=new Date(g.date)-Date.now()<6048e5,leads=two(id=>of(j.leaders,id)?.leaders||[]);let p=null;
+ if(a||pr||(soon&&leads[0].length)){
+  const st=two(id=>of(j.boxscore?.teams,id)?.statistics||[]);
+  p={chance:pr?Math.round(+pr):null,title:a?.headline||'',text:(a?.description||'').replace(/^[\s\u2014-]+/,''),url:(a?.links?.web?.href||'').replace(/^http:/,'https:'),
+   rec:two(id=>comp.find(c=>String(c.team?.id??c.id)===id)?.record?.find(x=>x.type==='total')?.displayValue||''),
+   form:two(id=>(of(j.lastFiveGames,id)?.events||[]).map(e=>e.gameResult).join(' ')),
+   pitch:two(id=>comp.find(c=>String(c.team?.id??c.id)===id)?.probables?.[0]?.athlete?.displayName||''),
+   stats:STATS.map(([k,l,low])=>({l,low:!!low,v:st.map(x=>x.find(s=>s.name===k)?.displayValue??'')})).filter(x=>x.v[0]&&x.v[1]),
+   lead:leads[0].map(l=>({l:l.displayName,v:[l,leads[1].find(x=>x.name===l.name)].map(x=>x?.leaders?.[0]?{n:x.leaders[0].athlete?.displayName,s:x.leaders[0].displayValue}:null)})).filter(x=>x.v[0]&&x.v[1]),
+   hurt:two(id=>(of(j.injuries,id)?.injuries||[]).slice(0,6).map(x=>({n:x.athlete?.displayName,p:x.athlete?.position?.abbreviation||'',s:x.status||'',w:x.details?.type||''}))),
+   vid:(j.videos||[]).filter(v=>v.links?.web?.href).slice(0,1).map(v=>({title:v.headline,url:v.links.web.href}))[0]||null}}
+ S.pre[g.id]={got:Date.now(),p};return p}
 async function team(t){const base=`site/v2/sports/${t.path}/`;
  const [news,stand,...sch]=await Promise.allSettled([get(base+`news?team=${t.id}&limit=50`),get(`v2/sports/${t.path}/standings${t.query}`),...seasons(t).map(([y,k])=>get(base+`teams/${t.id}/schedule?season=${y}&seasontype=${k}`))]);
  if(!sch.some(r=>r.status==='fulfilled'))throw Error('schedule');
@@ -115,10 +138,13 @@ async function team(t){const base=`site/v2/sports/${t.path}/`;
  const info=sch.map(r=>r.value?.team).find(x=>x?.recordSummary)||{};
  const arts=(news.value?.articles||[]).filter(a=>a.links?.web?.href);
  const d={po:t.cols==='nfl'&&stand.value?playoffs(stand.value,t):null,clips:arts.filter(a=>/game highlights/i.test(a.headline)).map(a=>({title:a.headline,secs:0,src:'',web:a.links.web.href,at:a.published})),record:info.recordSummary||'',place:info.standingSummary||'',games,
-  news:arts.filter(a=>!/game highlights/i.test(a.headline)).slice(0,8).map(a=>({title:a.headline,url:a.links.web.href,at:a.published})),table:stand.value?table(stand.value,t,parseInt(info.standingSummary)):null};
+  news:arts.filter(a=>!/game highlights/i.test(a.headline)).slice(0,8).map(a=>({title:a.headline,url:a.links.web.href,at:a.published})),table:stand.value?table(stand.value,t,t.cols==='nfl'?0:parseInt(info.standingSummary)):null};
  // The summary feed is fresher than the schedule, so it also corrects the live score.
+ // ESPN calls every tied NFL team "1st", so say when it is a tie.
+ if(t.cols==='nfl'&&d.table){const R=d.table.rows,k=x=>[x.w,x.l,x.t].join(),me=R.find(x=>x.id===t.id),at=R.findIndex(x=>k(x)===k(me))+1;if(R.filter(x=>k(x)===k(me)).length>1)d.place=`tied for ${['1st','2nd','3rd','4th'][at-1]} in ${d.table.name}`}
  const want=[...games.filter(g=>g.state==='in'||(g.state==='pre'&&!g.off&&new Date(g.date)<Date.now()&&Date.now()-new Date(g.date)<864e5)),...games.filter(g=>g.done&&!g.off).slice(-3)];
  await Promise.allSettled(want.map(async g=>{const x=await detail(t,g.id);S.games[t.key+g.id]=x;if(x.game){const i=games.findIndex(y=>y.id===g.id);const n=x.game;games[i]={...g,state:n.state,done:n.done,detail:n.detail||g.detail,us:{...g.us,score:n.us.score??g.us.score,win:n.us.win,line:n.us.line},them:{...g.them,score:n.them.score??g.them.score,win:n.them.win,line:n.them.line}}}}));
+ const n=next(d);if(n)try{d.pre=await preview(t,n)}catch{}
  return d}
 
 async function load(){if(busy)return;busy=true;$('#status').textContent='Updating…';
@@ -135,11 +161,11 @@ const vs=g=>(g.neutral?'vs ':g.us.home?'vs ':'at ')+(g.them.rank?'#'+g.them.rank
 const live=d=>d.games.find(g=>g.state==='in'),last=d=>live(d)||d.games.filter(g=>g.done&&!g.off).at(-1),next=d=>d.games.find(g=>g.state==='pre'&&!g.off&&new Date(g.date)>Date.now()-144e5);
 const yt=(t,g)=>'https://www.youtube.com/results?search_query='+encodeURIComponent(`${t.name} vs ${g.them.name} highlights ${day(g,{month:'long',day:'numeric',year:'numeric'})}`);
 const espn=(t,g)=>`https://www.espn.com/${t.site}/game/_/gameId/${encodeURIComponent(g.id)}`;
-function field(t,home){const d=S.data[t.key];const title=home?`<h2><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2>${esc(t.name)}</h2>`;
+function field(t,home){const d=S.data[t.key];const title=home?`<h2 class="tm"><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2 class="tm">${esc(t.name)}</h2>`;
  if(!d)return `<section class="field ${t.key}"><div class="in">${title}<p>Scores for this team didn’t load. Try Refresh.</p></div></section>`;
  const g=last(d),n=next(d),row=(x,o)=>`<div class="${g.done&&!x.win&&o.win?'lost':''}">${x.rank?'#'+x.rank+' ':''}${esc(x.name)}</div><div class="num ${g.done&&!x.win&&o.win?'lost':''}">${esc(x.score??'–')}</div>`;
  return `<section class="field ${t.key}"><div class="in"><div class="top">${title}<p>${esc([d.record,d.place,d.po?`No. ${mine(d.po,t).me.seed} seed`:''].filter(Boolean).join(', '))}</p></div><div class="duo"><div>${g?`<p class="lab">${g.state==='in'?'Live now: '+esc(g.detail):`${g.us.win?'Won':g.them.win?'Lost':'Final'} ${day(g,{weekday:'long',month:'long',day:'numeric'})}`}</p><div class="score">${g.us.home?row(g.them,g.us)+row(g.us,g.them):row(g.us,g.them)+row(g.them,g.us)}</div>${home?`<a class="btn" href="#${t.key}">Recap, standings and more</a>`:''}`:'<p>No games played yet this season.</p>'}</div>
- <div class="next">${n?`<p class="lab">Next game</p><p class="num">${esc(vs(n))}</p><p>${day(n,{weekday:'long',month:'long',day:'numeric'})}, ${time(n)}</p><p>${esc([n.where,n.tv].filter(Boolean).join(' · '))}</p>${n.note?`<p>${esc(n.note)}</p>`:''}`:'<p class="lab">Next game</p><p>Nothing on the schedule yet.</p>'}</div></div></div></section>`}
+ <div class="next">${n?`<p class="lab">Next game</p><p class="num">${esc(vs(n))}</p><p>${day(n,{weekday:'long',month:'long',day:'numeric'})}, ${time(n)}</p><p>${esc([n.where,n.tv].filter(Boolean).join(' · '))}</p>${n.note?`<p>${esc(n.note)}</p>`:''}${home&&d.pre?`<a class="btn" href="#${t.key}">Matchup preview</a>`:''}`:'<p class="lab">Next game</p><p>Nothing on the schedule yet.</p>'}</div></div></div></section>`}
 function recap(t,g){const raw=S.games[t.key+g.id],clips=(S.data[t.key].clips||[]).filter(c=>c.title.includes(g.them.full)&&Math.abs(new Date(c.at)-new Date(g.date)-9e6)<864e5);
  const x=clips.length&&raw!=='wait'?{...raw,vids:[...clips,...(raw?.vids||[])]}:raw,len=s=>s?`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,'0')}`:'';
  const n=Math.max(g.us.line?.length||0,g.them.line?.length||0),sides=g.us.home?[g.them,g.us]:[g.us,g.them];
@@ -150,11 +176,21 @@ function recap(t,g){const raw=S.games[t.key+g.id],clips=(S.data[t.key].clips||[]
 function standings(t,d){const T=d.table;if(!T)return '<p>Standings didn’t load.</p>';
  const C={nfl:[['W','w'],['L','l'],['T','t'],['Pct','pct'],['Diff','diff'],['Streak','strk']],mlb:[['W','w'],['L','l'],['Pct','pct'],['GB','gb'],['Diff','diff'],['Streak','strk']],college:[['Conf','conf'],['Overall','all'],['Streak','strk']]}[t.cols].filter(c=>T.rows.some(r=>r[c[1]]!==''));
  return `<div class="scroll"><table><tr><th>Team</th>${C.map(c=>`<th>${c[0]}</th>`).join('')}</tr>${T.rows.map(r=>`<tr class="${r.id===t.id?'me':''}"><td>${esc(r.name)}</td>${C.map(c=>`<td>${esc(r[c[1]])}</td>`).join('')}</tr>`).join('')}</table></div>`}
+function ahead(t,d){const n=next(d),p=d.pre;if(!n||!p)return '';const A=n.us.name,B=n.them.name;
+ const cmp=(rows,cap)=>`<div><h3>${cap}</h3><table><tr><th></th><th>${esc(A)}</th><th>${esc(B)}</th></tr>${rows}</table></div>`;
+ const rows=[['Record',p.rec],['Last five, newest on the right',p.form],['Probable pitcher',p.pitch]].filter(x=>x[1][0]&&x[1][1]).map(x=>`<tr><td>${x[0]}</td><td>${esc(x[1][0])}</td><td>${esc(x[1][1])}</td></tr>`).join('')
+  +p.stats.map(x=>{const[a,b]=x.v.map(parseFloat),w=a===b?-1:(a>b)!==x.low?0:1;return `<tr><td>${x.l}</td>${x.v.map((v,i)=>`<td class="${i===w?'best':''}">${esc(v)}</td>`).join('')}</tr>`}).join('');
+ const lead=p.lead.map(x=>`<tr><td>${esc(x.l)}</td>${x.v.map(v=>`<td>${esc(v.n)}<small>${esc(v.s)}</small></td>`).join('')}</tr>`).join('');
+ const hurt=(l,name)=>`<div><h3>${esc(name)} injuries</h3>${l.map(x=>`<div class="sd"><b>${esc(x.p)}</b><span>${esc(x.n)}</span><small>${esc([x.s,x.w].filter(Boolean).join(', '))}</small></div>`).join('')||'<p class="soft">None listed.</p>'}</div>`;
+ return `<section class="wide ${t.key}" id="preview"><h2>Preview: ${esc(vs(n))}, ${day(n,{weekday:'long',month:'short',day:'numeric'})}</h2>
+ ${p.title?`<p><b>${esc(p.title)}</b></p><p>${esc(p.text)}</p>`:''}<p>${p.url?`<a href="${safe(p.url)}">Read the full preview</a> &nbsp; `:''}${p.vid?`<a href="${safe(p.vid.url)}">Watch: ${esc(p.vid.title)}</a>`:''}</p>
+ ${p.chance!=null?`<div class="odds"><span>${esc(A)} ${p.chance}%</span><span>${esc(B)} ${100-p.chance}%</span><div><i style="width:${p.chance}%"></i></div><small class="soft">Chance to win, by ESPN’s prediction</small></div>`:''}
+ <div class="pv">${rows?cmp(rows,'How they compare'):''}${lead?cmp(lead,'Players to watch'):''}${p.hurt[0].length||p.hurt[1].length?hurt(p.hurt[0],A)+hurt(p.hurt[1],B):''}</div></section>`}
 function page(t){const d=S.data[t.key];if(!d)return field(t);
  const past=d.games.filter(g=>g.done||g.state==='in').reverse(),soon=d.games.filter(g=>g.state==='pre'&&new Date(g.date)>Date.now()-144e5);
  const g=past.find(x=>x.id===S.open[t.key])||last(d);
  const list=(a,k,f)=>(S.all[t.key+k]?a:a.slice(0,6)).map(f).join('')+(a.length>6&&!S.all[t.key+k]?`<button class="more" data-all="${t.key+k}">Show all ${a.length}</button>`:'');
- return field(t)+`<div class="in cols">${g?`<section class="wide" id="recap"><h2>Recap: ${esc(vs(g))}, ${day(g)}</h2>${recap(t,g)}</section>`:''}
+ return field(t)+`<div class="in cols">${live(d)?'':ahead(t,d)}${g?`<section class="wide" id="recap"><h2>Recap: ${esc(vs(g))}, ${day(g)}</h2>${recap(t,g)}</section>`:''}${live(d)?ahead(t,d):''}
  ${d.po?picture(t,d.po):''}
  <section><h2>${esc(d.table?.name||'')} standings</h2>${standings(t,d)}</section>
  <section class="news"><h2>Headlines</h2>${d.news.map(n=>`<a href="${safe(n.url)}"><b>${esc(n.title)}</b><br><span class="soft">${n.at?new Date(n.at).toLocaleDateString([],{month:'short',day:'numeric'}):''}</span></a>`).join('')||'<p>No headlines right now.</p>'}</section>
