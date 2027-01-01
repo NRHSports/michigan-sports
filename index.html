@@ -60,6 +60,7 @@ h4{margin:0 0 8px;font-size:16px;font-weight:600}.gm{border:1px solid var(--line
 .lv{color:light-dark(#b3191f,#ff8a8a)}.bk.flat .rd>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,236px),1fr))}.pk{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;margin-top:8px}.pk button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:none}.pk [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .sc{padding-block:26px 36px}.sc h2{font-size:32px}.sc section{margin-top:28px}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.bar button,.bar input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}.bar [aria-pressed=true]{background:var(--ink);color:var(--bg)}.bar [hidden]{display:none}
 .bar label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px;align-items:start}a.gm{color:inherit;text-decoration:none}a.gm:hover{border-color:var(--ink)}
+#preview .btn{background:var(--f);color:var(--t)!important;margin-bottom:6px}
 footer{border-top:1px solid var(--line);padding-block:20px;color:var(--soft);font-size:14px}
 @media(max-width:720px){.top p{margin-left:0;width:100%}.duo,.cols{grid-template-columns:minmax(0,1fr)}.po,.pv{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
 </style></head><body>
@@ -93,7 +94,7 @@ const scoreOf=s=>s==null?null:typeof s==='object'?s.displayValue??null:String(s)
 function game(e,id){const c=e.competitions?.[0];if(!c)return null;const st=(c.status||e.status||{}).type||{};
  const side=x=>x&&({id:String(x.team?.id??x.id),name:x.team?.shortDisplayName||x.team?.displayName||'TBD',full:x.team?.displayName||'',abbr:x.team?.abbreviation||'',score:scoreOf(x.score),win:!!x.winner,rec:(x.record||x.records||[]).find?.(r=>r.type==='total')?.displayValue||(x.record||x.records||[]).find?.(r=>r.type==='total')?.summary||'',rank:x.curatedRank?.current<=25&&x.curatedRank.current>0?x.curatedRank.current:x.rank||null,line:(x.linescores||[]).map(l=>l.displayValue??l.value??''),home:x.homeAway==='home'});
  const cs=(c.competitors||[]).map(side),us=cs.find(x=>x.id===id),them=cs.find(x=>x.id!==id);if(!us||!them)return null;
- return{id:String(e.id),date:e.date||c.date,tbd:c.timeValid===false||e.timeValid===false,state:st.state||'pre',done:!!st.completed,detail:st.shortDetail||st.detail||'',off:/postponed|cancell?ed/i.test(st.name||st.description||''),note:c.notes?.[0]?.headline||'',where:c.venue?.fullName||'',neutral:!!c.neutralSite,tv:[...new Set((c.broadcasts||[]).map(b=>b.media?.shortName||b.names?.[0]||b.station).filter(Boolean))].slice(0,3).join(', '),us,them}}
+ return{id:String(e.id),week:e.week?.text||'',date:e.date||c.date,tbd:c.timeValid===false||e.timeValid===false,state:st.state||'pre',done:!!st.completed,detail:st.shortDetail||st.detail||'',off:/postponed|cancell?ed/i.test(st.name||st.description||''),note:c.notes?.[0]?.headline||'',where:c.venue?.fullName||'',neutral:!!c.neutralSite,tv:[...new Set((c.broadcasts||[]).map(b=>b.media?.shortName||b.names?.[0]||b.station).filter(Boolean))].slice(0,3).join(', '),us,them}}
 function table(j,t,place){let hit=null;const walk=n=>{(n.children||[]).forEach(walk);if(!hit&&(n.standings?.entries||[]).some(e=>String(e.team.id)===t.id))hit=n};walk(j);if(!hit)return null;
  const rows=hit.standings.entries.map(e=>{const f=(...k)=>{for(const n of k){const s=e.stats?.find(s=>[s.name,s.type].some(v=>v?.toLowerCase()===n));if(s)return s.displayValue??s.summary??String(s.value)}return ''};
   return{id:String(e.team.id),name:e.team.shortDisplayName||e.team.displayName,w:f('wins'),l:f('losses'),t:f('ties'),pct:f('winpercent'),gb:f('gamesbehind'),strk:f('streak'),diff:f('pointdifferential','differential'),all:f('total','overall'),conf:f('vsconf','vs. conf.'),seed:+f('playoffseed')||99}});
@@ -236,7 +237,11 @@ async function load(){if(busy)return;busy=true;$('#status').textContent='Updatin
 const day=(g,o)=>new Date(g.date).toLocaleDateString([],o||{month:'short',day:'numeric'}),time=g=>g.tbd?'Time TBD':new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 const vs=g=>(g.neutral?'vs ':g.us.home?'vs ':'at ')+(g.them.rank?'#'+g.them.rank+' ':'')+g.them.name;
 const live=d=>d.games.find(g=>g.state==='in'),last=d=>live(d)||d.games.filter(g=>g.done&&!g.off).at(-1),next=d=>d.games.find(g=>g.state==='pre'&&!g.off&&new Date(g.date)>Date.now()-144e5);
-const yt=(t,g)=>'https://www.youtube.com/results?search_query='+encodeURIComponent(`${t.name} vs ${g.them.name} highlights ${day(g,{month:'long',day:'numeric',year:'numeric'})}`);
+const find=q=>'https://www.youtube.com/results?search_query='+encodeURIComponent(q);
+// The NFL titles its videos "Away vs Home ... 2026 ... Week 17", so searching in that form puts the official ones on top.
+const nfl=(g,what)=>{const d=new Date(g.date),y=d.getFullYear()-(d.getMonth()<7?1:0),a=g.us.home?[g.them,g.us]:[g.us,g.them];return what==='preview'?`${a[0].full} vs ${a[1].full} ${y} ${g.week} Game Preview NFL`:`${a[0].full} vs ${a[1].full} Game Highlights ${y} NFL Season ${g.week}`};
+const yt=(t,g)=>find(t.site==='nfl'?nfl(g,'highlights'):`${t.name} vs ${g.them.name} highlights ${day(g,{month:'long',day:'numeric',year:'numeric'})}`);
+const nflVideos=n=>{const d=new Date(n.date),y=d.getFullYear()-(d.getMonth()<7?1:0);return `<p><a class="btn" href="${find(nfl(n,'preview'))}">NFL game preview video</a><a class="btn" href="${find(`NFL Network ${n.us.name} ${n.them.name} preview Good Morning Football ${y} ${n.week}`)}">NFL Network previews</a></p><p class="soft">These open YouTube. The official video is usually at or near the top.</p>`};
 const espn=(t,g)=>`https://www.espn.com/${t.site}/game/_/gameId/${encodeURIComponent(g.id)}`;
 function field(t,home){const d=S.data[t.key];const title=home?`<h2 class="tm"><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2 class="tm">${esc(t.name)}</h2>`;
  if(!d)return `<section class="field ${t.key}"><div class="in">${title}<p>Scores for this team didn’t load. Try Refresh.</p></div></section>`;
@@ -261,6 +266,7 @@ function ahead(t,d){const n=next(d),p=d.pre;if(!n||!p)return '';const A=n.us.nam
  const hurt=(l,name)=>`<div><h3>${esc(name)} injuries</h3>${l.map(x=>`<div class="sd"><b>${esc(x.p)}</b><span>${esc(x.n)}</span><small>${esc([x.s,x.w].filter(Boolean).join(', '))}</small></div>`).join('')||'<p class="soft">None listed.</p>'}</div>`;
  return `<section class="wide ${t.key}" id="preview"><h2>Preview: ${esc(vs(n))}, ${day(n,{weekday:'long',month:'short',day:'numeric'})}</h2>
  ${p.title?`<p><b>${esc(p.title)}</b></p><p>${esc(p.text)}</p>`:''}<p>${p.url?`<a href="${safe(p.url)}">Read the full preview</a> &nbsp; `:''}${p.vid?`<a href="${safe(p.vid.url)}">Watch: ${esc(p.vid.title)}</a>`:''}</p>
+ ${t.site==='nfl'?nflVideos(n):''}
  ${p.chance!=null?`<div class="odds"><span>${esc(A)} ${p.chance}%</span><span>${esc(B)} ${100-p.chance}%</span><div><i style="width:${p.chance}%"></i></div><small class="soft">Chance to win, by ESPN’s prediction</small></div>`:''}
  <div class="pv">${rows?cmp(rows,'How they compare'):''}${lead?cmp(lead,'Players to watch'):''}${p.hurt[0].length||p.hurt[1].length?hurt(p.hurt[0],A)+hurt(p.hurt[1],B):''}</div></section>`}
 function page(t){const d=S.data[t.key];if(!d)return field(t);
