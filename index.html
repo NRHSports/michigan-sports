@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Michigan sports board</title>
-<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, game video recaps, division and conference standings, the NFL playoff picture, playoff brackets with live scores, next-game matchup previews, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
+<meta name="claude:search" content="A personal sports scoreboard for the Detroit Lions, Detroit Tigers, and Michigan Wolverines football and men's basketball. Shows latest and live scores, every game on any chosen date, game video recaps, division and conference standings, the NFL playoff picture, playoff brackets with live scores, next-game matchup previews, schedules and headlines. Each team has its own full-width band in team colours. Similar to a scores app or a my-teams page.">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png?v=2">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -58,6 +58,8 @@ video{width:100%;max-height:70vh;background:#000;margin-bottom:16px}
 h4{margin:0 0 8px;font-size:16px;font-weight:600}.gm{border:1px solid var(--line);border-radius:6px;overflow:hidden}.gm.on{border:2px solid var(--ink)}.gm p{font-size:13px;line-height:1.35;color:var(--soft);padding:5px 10px 7px}
 .bt{display:flex;gap:8px;align-items:baseline;padding:6px 10px;border-bottom:1px solid var(--line)}.bt span{flex:1}.bt i{font-style:normal;font-size:13px;color:var(--soft);min-width:16px}.bt small{color:var(--soft);font-size:13px;white-space:nowrap}.bt b{font-size:18px;font-variant-numeric:tabular-nums}.bt.w{font-weight:600}.bt.x{color:var(--soft)}.bt.me{background:var(--mine)}
 .lv{color:light-dark(#b3191f,#ff8a8a)}.bk.flat .rd>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,236px),1fr))}.pk{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;margin-top:8px}.pk button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:none}.pk [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sc{padding-block:26px 36px}.sc h2{font-size:32px}.sc section{margin-top:28px}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.bar button,.bar input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}.bar [aria-pressed=true]{background:var(--ink);color:var(--bg)}.bar [hidden]{display:none}
+.bar label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px;align-items:start}a.gm{color:inherit;text-decoration:none}a.gm:hover{border-color:var(--ink)}
 footer{border-top:1px solid var(--line);padding-block:20px;color:var(--soft);font-size:14px}
 @media(max-width:720px){.top p{margin-left:0;width:100%}.duo,.cols{grid-template-columns:minmax(0,1fr)}.po,.pv{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
 </style></head><body>
@@ -76,7 +78,7 @@ const TEAMS=[
  {key:'tigers',name:'Detroit Tigers',tab:'Tigers',path:'baseball/mlb',site:'mlb',id:'6',mlb:116,query:'?level=3',cols:'mlb'}];
 const $=q=>document.querySelector(q), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const safe=u=>/^https:\/\//.test(u||'')?esc(u):'#';
-const S={data:{},games:{},open:{},all:{},saved:null,video:null,pre:{},br:{},grp:{}}; window.BOARD=S;
+const S={data:{},games:{},open:{},all:{},saved:null,video:null,pre:{},br:{},grp:{},days:{},day:null,live:false}; window.BOARD=S;
 let snap=null,busy=false,timer;
 
 async function get(url){const r=await fetch(API+url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(r.status);return r.json()}
@@ -277,21 +279,55 @@ function mine(po,t){const c=po.conf[0],me=c.teams.find(x=>x.id===t.id),s=me.seed
 function picture(t,po){const m=mine(po,t),row=x=>`<div class="sd ${x.id===t.id?'me':''}"><b>${x.seed}</b><span>${esc(x.name)}</span><small>${esc(x.rec)}${x.mark&&x.mark!=='e'?' · in':''}</small></div>`;
  return `<section class="wide" id="playoffs"><h2>Playoff picture</h2><p><b>${esc(m.line)}</b> ${esc(m.game)}</p><p class="soft">${po.final?'Final regular-season seeds.':'If the season ended today.'} “In” means the team has clinched a playoff spot.</p>
  <div class="po">${po.conf.map(c=>{const T=c.teams,hunt=T.slice(7).filter(x=>x.mark!=='e');return `<div><h3>${esc(c.name)}</h3><p class="soft">First-round bye</p>${row(T[0])}${[[1,6],[2,5],[3,4]].map(([a,b])=>`<div class="mt">${row(T[b])}${row(T[a])}</div>`).join('')}${hunt.length&&!po.final?`<p class="soft hunt">Still in the hunt</p>${hunt.map(row).join('')}`:''}</div>`}).join('')}</div><p class="soft">In each pairing, the lower team listed is at home.</p></section>`}
+// The Scores tab: every game in each league for one day, by US Eastern date, which is how the leagues list them.
+const LEAGUES=[['NFL','football/nfl','nfl','8',''],['College football','football/college-football','college-football','130','&groups=80&limit=200','5'],['College basketball','basketball/mens-college-basketball','mens-college-basketball','130','&groups=50&limit=400','7'],['MLB','baseball/mlb','mlb','6','']];
+const ymd=(d,o={timeZone:'America/New_York'})=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',day:'2-digit',...o}).formatToParts(d).map(x=>[x.type,x.value]));return`${p.year}-${p.month}-${p.day}`};
+const onScores=()=>location.hash==='#scores',today=()=>ymd(new Date()),picked=()=>S.day||today();
+const shift=(s,n)=>{const[y,m,d]=s.split('-').map(Number);return ymd(new Date(Date.UTC(y,m-1,d+n,12)),{timeZone:'UTC'})};
+async function dayLeague([name,path,site,mine,extra,big],day){const ask=d=>get(`site/v2/sports/${path}/scoreboard?dates=${d.replace(/-/g,'')}${extra}`);
+ // ESPN sometimes files a bowl game under the day before, so college football checks the neighbouring days too.
+ const[j,...near]=await Promise.all([ask(day),...(site==='college-football'?[-1,1].map(n=>ask(shift(day,n)).catch(()=>({}))):[])]),ev=new Map([j,...near].flatMap(x=>x.events||[]).map(e=>[e.id,e]));
+ return[...ev.values()].filter(e=>ymd(new Date(e.date))===day).map(e=>{const c=e.competitions?.[0]||{},st=c.status?.type||e.status?.type||{};
+  const s=(c.competitors||[]).map(x=>{const r=x.curatedRank?.current;return{id:String(x.team?.id),name:x.team?.shortDisplayName||x.team?.displayName||'TBD',rank:r>0&&r<26?r:null,rec:(x.records||[]).find(r=>r.type==='total'||r.name==='overall')?.summary||'',score:st.state==='pre'?null:scoreOf(x.score),win:!!x.winner,home:x.homeAway==='home',conf:x.team?.conferenceId}}).sort((a,b)=>a.home-b.home);
+  const off=/postponed|cancell?ed/i.test(st.name||'');
+  return{id:String(e.id),site,date:e.date,tbd:c.timeValid===false,state:off?'off':st.state||'pre',done:!!st.completed&&!off,detail:st.shortDetail||'',tv:[...new Set((c.broadcasts||[]).flatMap(b=>b.names||[]))].slice(0,2).join(', '),note:c.notes?.[0]?.headline||'',s,mine:s.some(x=>x.id===mine),top:!big||s.some(x=>x.rank||x.conf===big||x.id===mine)}}).filter(g=>g.s.length===2)
+  .sort((a,b)=>b.mine-a.mine||({in:0,pre:1,post:2,off:3}[a.state]-{in:0,pre:1,post:2,off:3}[b.state])||new Date(a.date)-new Date(b.date))}
+let dayTimer;
+async function loadDay(force){clearTimeout(dayTimer);if(!onScores())return;const day=picked(),D=S.days[day]??={};
+ // Only ask again for leagues that can have changed: a live game, or one due to have started.
+ const due=x=>!x||x.bad||force||x.games.some(g=>g.state==='in'||(g.state==='pre'&&new Date(g.date)<Date.now()+6e4&&Date.now()-new Date(g.date)<432e5))&&Date.now()-x.at>(x.games.length>60?55e3:25e3)||Date.now()-x.at>9e5;
+ await Promise.all(LEAGUES.map(async L=>{const k=L[0];if(!due(D[k]))return;try{D[k]={games:await dayLeague(L,day),at:Date.now()}}catch{D[k]=D[k]?.games?.length?D[k]:{games:[],at:Date.now(),bad:true}}if(onScores()&&picked()===day)listDay()}));
+ clearTimeout(dayTimer);if(onScores())dayTimer=setTimeout(()=>{if(!document.hidden)loadDay()},30000)}
+function listDay(){const box=$('#day');if(!box)return;const day=picked(),D=S.days[day]||{};
+ const card=g=>{const clock=g.tbd?'Time TBD':new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),foot=g.state==='in'?`<b class="lv">Live</b> ${esc(g.detail)}`:g.state==='pre'?esc([clock,g.tv].filter(Boolean).join(', ')):esc(g.detail);
+  return `<a class="gm ${g.state==='in'?'on':''}" href="${espn(g,g)}">${g.s.map(x=>`<div class="bt ${g.done&&x.win?'w':g.done?'x':''} ${g.mine&&LEAGUES.find(L=>L[2]===g.site)[3]===x.id?'me':''}">${x.rank?`<i>${x.rank}</i>`:''}<span>${esc(x.name)} <small>${esc(x.rec)}</small></span><b>${esc(x.score??'')}</b></div>`).join('')}<p>${foot}${g.note?`<br>${esc(g.note)}`:''}</p></a>`};
+ const parts=LEAGUES.map(([name])=>{const x=D[name];if(!x)return `<section><h2>${name}</h2><p class="soft">Getting scores…</p></section>`;if(x.bad)return `<section><h2>${name}</h2><p>These scores didn’t load. Try Refresh.</p></section>`;if(!x.games.length)return '';
+  const all=S.all['day'+name]||x.games.length<=20||!x.games.some(g=>g.top),show=all?x.games:x.games.filter(g=>g.top||S.live&&g.state==='in'),on=x.games.filter(g=>g.state==='in').length,list=S.live?show.filter(g=>g.state==='in'):show;if(S.live&&!on)return '';
+  return `<section><h2>${name}</h2><p class="soft">${x.games.length} game${x.games.length>1?'s':''}${on?`, <b class="lv">${on} live</b>`:''}${!all&&show.length<x.games.length?'. Showing ranked and Big Ten teams first.':''}</p><div class="dg">${list.map(card).join('')}</div>${!all&&!S.live&&show.length<x.games.length?`<button class="more" data-all="day${name}">Show all ${x.games.length} games</button>`:''}</section>`});
+ const done=LEAGUES.every(([n])=>D[n]),quiet=LEAGUES.filter(([n])=>D[n]&&!D[n].bad&&!D[n].games.length).map(L=>L[0]);
+ box.innerHTML=parts.join('')+(done&&!parts.some(Boolean)?`<p>${S.live?'Nothing is being played right now.':'No games on this day.'}</p>`:done&&quiet.length&&!S.live?`<p class="soft" style="margin-top:24px">No games this day: ${quiet.join(', ')}.</p>`:'');
+ const name=new Date(day+'T12:00:00').toLocaleDateString([],{weekday:'long',month:'long',day:'numeric',year:'numeric'});$('#dayname').textContent=(day===today()?'Today, ':'')+name;$('#pick').value=day;$('#now').hidden=day===today();$('#onlylive').setAttribute('aria-pressed',!!S.live);$('#onlylive').hidden=day!==today()&&!S.live}
+function scoresPage(){if(!$('#day'))$('#main').innerHTML=`<div class="in sc"><h2 id="dayname"></h2><div class="bar"><button data-go="-1" aria-label="Day before">‹ Day before</button><label for="pick">Pick a date</label><input type="date" id="pick"><button data-go="1" aria-label="Day after">Day after ›</button><button id="now" data-go="0">Back to today</button><button id="onlylive" data-live="1">Live only</button></div><div id="day"></div></div>`;listDay()}
+function goDay(d){S.day=d===today()?null:d;if(d!==today())S.live=false;listDay();loadDay()}
 const cur=()=>TEAMS.find(t=>'#'+t.key===location.hash);
-function draw(){const t=cur(),was=Object.fromEntries([...document.querySelectorAll('[data-bk]')].map(x=>[x.dataset.bk,x.scrollLeft]));$('#tabs').innerHTML=[{key:'all',tab:'All teams'},...TEAMS].map(x=>`<a href="#${x.key}" ${(t?.key||'all')===x.key?'aria-current="page"':''}>${x.tab}</a>`).join('');
+function draw(){const t=cur(),was=Object.fromEntries([...document.querySelectorAll('[data-bk]')].map(x=>[x.dataset.bk,x.scrollLeft]));$('#tabs').innerHTML=[{key:'all',tab:'All teams'},{key:'scores',tab:'Scores'},...TEAMS].map(x=>`<a href="#${x.key}" ${(onScores()?'scores':t?.key||'all')===x.key?'aria-current="page"':''}>${x.tab}</a>`).join('');
+ if(onScores()){scoresPage();return}
  if(!Object.keys(S.data).length){if(!busy)$('#main').innerHTML='<p class="in" style="padding-block:40px">The scores didn’t load. Check your internet connection, then choose Refresh.</p>';return}
  $('#main').innerHTML=t?page(t):[...TEAMS].sort((a,b)=>{const k=x=>{const d=S.data[x.key];if(!d)return 9e15;if(live(d))return 0;const n=next(d);return n?+new Date(n.date):8e15};return k(a)-k(b)}).map(t=>field(t,true)).join('');
  document.querySelectorAll('[data-bk]').forEach(x=>{const k=x.dataset.bk,now=x.querySelector('.on')||[...x.querySelectorAll('.rd')].find(r=>r.querySelector('.gm:not(:has(.w))'));x.scrollLeft=k in was?was[k]:now?Math.max(0,now.closest('.rd').offsetLeft-x.offsetLeft-20):0});
  const v=$('video');if(v)v.onerror=()=>{const x=Object.values(S.games).flatMap(g=>g.vids||[]).find(x=>x.src===S.video);S.video=null;const p=document.createElement('p');p.innerHTML=`This video won’t play here. <a href="${safe(x?.web)}">Watch it on the league’s site</a>`;v.replaceWith(p)}}
-addEventListener('hashchange',()=>{S.video=null;draw();scrollTo(0,0)});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-(S.at||0)>60000)load()});
-$('#refresh').onclick=load;
-$('#main').onclick=async e=>{const b=e.target.closest('button'),t=cur();if(!b||!t)return;const D=b.dataset;
+addEventListener('hashchange',()=>{S.video=null;draw();scrollTo(0,0);if(onScores()){S.day=null;S.live=false;listDay();loadDay()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;loadDay();if(Date.now()-(S.at||0)>60000)load()});
+$('#refresh').onclick=()=>{load();loadDay(true)};
+$('#main').addEventListener('change',e=>{if(e.target.id==='pick'&&/^\d{4}-\d\d-\d\d$/.test(e.target.value))goDay(e.target.value)});
+$('#main').onclick=async e=>{const b=e.target.closest('button'),t=cur();if(!b)return;const D=b.dataset;
+ if(onScores()){if(D.go)goDay(D.go==='0'?today():shift(picked(),+D.go));if(D.live){S.live=!S.live;listDay()}if(D.all){S.all[D.all]=1;listDay()}return}
+ if(!t)return;
  if(D.all){S.all[D.all]=1;draw()}
  if(D.grp){S.grp[t.key]=D.grp;draw()}
  if(D.video){S.video=D.video;draw();$('video')?.scrollIntoView({block:'center'})}
  if(D.game){S.open[t.key]=D.game;S.video=null;S.all[t.key+'v']=0;const k=t.key+D.game;const need=!S.games[k]&&!S.saved;if(need)S.games[k]='wait';draw();$('#recap').scrollIntoView();
   if(need){try{const x=await detail(t,D.game);S.games[k]=x;const g=S.data[t.key].games.find(g=>g.id===D.game);if(g&&x.game){g.us.line=x.game.us.line;g.them.line=x.game.them.line}}catch{S.games[k]=null}draw()}}};
-draw();load();
+draw();load();loadDay();
 }
 </script></body></html>
