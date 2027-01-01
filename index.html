@@ -149,44 +149,58 @@ const BRACKETS={
   read:n=>{if(!/^NCAA Men's Basketball Championship/.test(n))return null;const r=n.split(' - ').pop(),g=(n.match(/(\w+) Region/)||[])[1];
    if(/^(First Four|Opening)/.test(r))return['Opening games',0];if(/^Final Four$|^National Semi/.test(r))return['Final Four',0];if(/^National Champ/.test(r))return['Final Four',1];
    const i=[/^(1st|First) Round/,/^(2nd|Second) Round/,/^Sweet/,/^Elite/].findIndex(x=>x.test(r));return g&&i>=0?[g,i]:null}},
+ // 18 teams: seeds 15-18 start in the 1st round, 9-14 in the 2nd, 5-8 in the 3rd, 1-4 in the quarterfinals. `pos` lists the seeds quarter by quarter.
+ bigten:{title:'Big Ten Tournament',on:m=>m===3,type:2,infer:true,urls:y=>[`dates=${y}03&groups=7&limit=300`],
+  groups:{Tournament:[['1st round',4,[1,2]],['2nd round',4],['3rd round',4],['Quarterfinals',4],['Semifinals',2],['Tournament final',1]]},pos:[1,8,9,16,17,4,5,12,13,0,3,6,11,14,0,2,7,10,15,18],
+  read:n=>{if(!/^Big Ten (Men's )?(Basketball )?Tournament/.test(n))return null;const i=[/(1st|First) Round/i,/(2nd|Second) Round/i,/(3rd|Third) Round/i,/Quarterfinal/i,/Semifinal/i,/(Final|Championship)( Game)?$/i].findIndex(x=>x.test(n));return i<0?null:['Tournament',i]}},
  mlb:{title:'MLB postseason',series:true,on:(m,d)=>(m===9&&d>27)||m===10||(m===11&&d<21),urls:y=>[`dates=${y}0928`,`dates=${y}0929`,`dates=${y}0930`,`dates=${y}10&limit=200`,`dates=${y}11&limit=200`],
   groups:{'American League':LG,'National League':LG,'World Series':one('World Series')},
   read:n=>/^World Series/.test(n)?['World Series',0]:(x=>x&&[x[1]==='A'?'American League':'National League',{WC:0,DS:1,CS:2}[x[2]]])(n.match(/^([AN])L(WC|DS|CS)/))}};
-async function bracket(t,seeds){const B=BRACKETS[t.site],now=new Date(),y=now.getFullYear(),m=now.getMonth()+1;if(!B||!B.on(m,now.getDate()))return null;
- const old=S.br[t.key];if(old&&Date.now()-old.got<(old.b?.live?25e3:24e4))return old.b;
+// The feed gives no Big Ten seeds, and standings can list tied teams in the wrong order. Try every order of the tied teams,
+// keep those that fit the games actually scheduled, and show a seed only when they all agree on it.
+function inferSeeds(cards,rows,pos){const known=new Set(cards.flatMap(c=>c.s).filter(x=>x.real).map(x=>x.id)),R=(rows||[]).filter(x=>x.seed<19).sort((a,b)=>a.seed-b.seed);if(R.length!==18||![...known].every(id=>R.some(x=>x.id===id)))return null;
+ const enter=s=>s<5?3:s<9?2:s<15?1:0,q=s=>Math.floor(pos.indexOf(s)/5),first={};cards.forEach(c=>c.s.forEach(x=>{if(x.real)first[x.id]=Math.min(first[x.id]??9,c.r)}));
+ const games=cards.filter(c=>c.s.every(x=>x.real)).map(c=>[c.r,c.s[0].id,c.s[1].id]);
+ const fits=([r,a,b],m)=>{const x=m[a],y=m[b];if(!x||!y)return true;const same=q(x)===q(y),half=q(x)>>1===q(y)>>1;return r===5?!half:r===4?half&&!same:same&&((enter(x)===r)+(enter(y)===r)===(r>1?1:r===0?2:q(x)===1||q(x)===2?2:1))};
+ const m={},sets={};let best=null,tries=0;(function go(i){if(++tries>2e5)return;if(i===18){best??={...m};for(const k in m)(sets[k]??=new Set()).add(m[k]);return}
+  for(const x of R)if(!m[x.id]&&x.conf===R[i].conf&&(first[x.id]===undefined||first[x.id]===enter(i+1))){m[x.id]=i+1;if(games.every(g=>fits(g,m)))go(i+1);delete m[x.id]}})(0);
+ return best&&tries<=2e5?{best,sure:id=>sets[id].size===1}:null}
+async function bracket(t,site,seeds,rows){const B=BRACKETS[site],key=t.key+site,now=new Date(),y=now.getFullYear(),m=now.getMonth()+1;if(!B||!B.on(m,now.getDate()))return null;
+ const old=S.br[key];if(old&&Date.now()-old.got<(old.b?.live?25e3:24e4))return old.b;
  const res=await Promise.allSettled(B.urls(y,m).map(u=>get(`site/v2/sports/${t.path}/scoreboard?${u}`)));if(!res.some(r=>r.value))throw Error('bracket');
- const ev=new Map();res.forEach(r=>(r.value?.events||[]).forEach(e=>{if(e.season?.type===3)ev.set(e.id,e)}));
+ const ev=new Map();res.forEach(r=>(r.value?.events||[]).forEach(e=>{if(e.season?.type===(B.type||3))ev.set(e.id,e)}));
  const cards=[];for(const e of ev.values()){const c=e.competitions?.[0],note=c?.notes?.[0]?.headline||'',at=B.read(note),st=c?.status?.type||e.status?.type||{};if(!at||/postponed|cancell?ed/i.test(st.name||''))continue;
-  const side=x=>{const real=+x.team?.id>0,cr=x.curatedRank?.current;return{id:String(x.team?.id),name:real?x.team.shortDisplayName||x.team.displayName:'TBD',real,seed:real?(seeds?.[x.team.id]||(B.pos&&cr>0&&cr<17?cr:null)):null,rec:real?(x.records||[]).find(r=>r.type==='total'||r.name==='overall')?.summary||'':'',score:st.state==='pre'?null:scoreOf(x.score),win:!!x.winner,home:x.homeAway==='home'}};
+  const side=x=>{const real=+x.team?.id>0,cr=x.curatedRank?.current;return{id:String(x.team?.id),name:real?x.team.shortDisplayName||x.team.displayName:'TBD',real,seed:real?(seeds?.[x.team.id]||(B.pos&&!B.infer&&cr>0&&cr<17?cr:null)):null,rec:real?(x.records||[]).find(r=>r.type==='total'||r.name==='overall')?.summary||'':'',score:st.state==='pre'?null:scoreOf(x.score),win:!!x.winner,home:x.homeAway==='home'}};
   const s=(c.competitors||[]).map(side).sort((a,b)=>B.pos?(a.seed||99)-(b.seed||99):a.home-b.home);if(s.length!==2)continue;
   cards.push({g:at[0],r:at[1],s,state:st.state,done:!!st.completed,detail:st.shortDetail||'',date:e.date,tbd:c.timeValid===false||e.timeValid===false,tv:c.broadcasts?.[0]?.names?.[0]||'',sub:B.sub?.(note)||'',id:e.id})}
+ if(B.infer){const k=inferSeeds(cards,rows,B.pos);if(k)for(const c of cards){c.s.forEach(x=>{if(x.real){x.seed=k.best[x.id];x.hide=!k.sure(x.id)}});c.s.sort((a,b)=>(a.seed||99)-(b.seed||99))}}
  let list=cards;
  if(B.series){const by=new Map();cards.sort((a,b)=>new Date(a.date)-new Date(b.date)).forEach(c=>{const k=[c.g,c.r,...c.s.map(x=>x.id).sort()].join();by.has(k)?by.get(k).push(c):by.set(k,[c])});
   // A series shows games won as its score, with the live or latest game underneath.
   list=[...by.values()].map(a=>{const need=a[0].r===0&&a[0].g!=='World Series'?2:a[0].r===1?3:4,wins=x=>a.filter(c=>c.done&&c.s.find(y=>y.id===x.id)?.win).length,now=a.find(c=>c.state==='in'),l=now||a.filter(c=>c.done).at(-1),n=a.find(c=>c.state==='pre');
    const s=a[0].s.map(x=>({...x,rec:(l||a[0]).s.find(y=>y.id===x.id)?.rec||x.rec,score:l?wins(x):null,win:wins(x)>=need})),over=s.some(x=>x.win),num=l?a.indexOf(l)+1:0;
    return{...a[0],s,done:over,state:now?'in':over?'post':l?'mid':'pre',date:(n||a[0]).date,tbd:(n||a[0]).tbd,detail:now?.detail||'',game:l?`Game ${num}${now?'':' final'}: ${l.s.map(x=>x.name+' '+x.score).join(', ')}`:''}})}
- if(!list.some(c=>c.s.some(x=>x.real)))return S.br[t.key]={got:Date.now(),b:null},null;
- const groups=Object.entries(B.groups).map(([name,rounds])=>({name,rounds:rounds.map(([rn,n],ri)=>{const L=list.filter(c=>c.g===name&&c.r===ri),low=c=>Math.min(...c.s.map(x=>x.seed||99));
+ if(!list.some(c=>c.s.some(x=>x.real)))return S.br[key]={got:Date.now(),b:null},null;
+ const groups=Object.entries(B.groups).map(([name,rounds])=>({name,rounds:rounds.map(([rn,n,skip],ri)=>{const L=list.filter(c=>c.g===name&&c.r===ri),low=c=>Math.min(...c.s.map(x=>x.seed||99));
    if(!n)return{name:rn,games:L.filter(c=>c.s.some(x=>x.real)).sort((a,b)=>new Date(a.date)-new Date(b.date))};
-   const out=Array(n).fill(null),rest=[];L.sort((a,b)=>low(a)-low(b)||new Date(a.date)-new Date(b.date));
+   const out=Array(n).fill(null),rest=[];skip?.forEach(i=>out[i]='gap');L.sort((a,b)=>low(a)-low(b)||new Date(a.date)-new Date(b.date));
    // Fixed brackets: a team's seed says which slot its game sits in, so winners line up with the next round.
    for(const c of L){const sd=c.s.find(x=>x.seed)?.seed,i=B.pos&&sd&&!/Final Four/.test(name)?Math.floor(B.pos.indexOf(sd)/B.pos.length*n):-1;i>=0&&!out[i]?out[i]=c:rest.push(c)}
-   for(const c of rest){const i=out.indexOf(null);if(i>=0)out[i]=c}return{name:rn,games:out}})}));
+   for(const c of rest){const i=out.indexOf(null);if(i>=0)out[i]=c}return{name:rn,games:out.map(c=>c==='gap'?{gap:1,s:[]}:c)}})}));
  // Without fixed slots, order each earlier round so its winners sit beside the game they fed.
  if(B.series)groups.forEach(g=>{for(let r=g.rounds.length-2;r>=0;r--){const nx=g.rounds[r+1].games,w=c=>{const id=c?.s.find(x=>x.win)?.id,i=nx.findIndex(n=>n?.s.some(x=>x.id===id));return i<0?9:i};g.rounds[r].games.sort((a,b)=>w(a)-w(b))}});
- const fin=groups.flatMap(g=>g.rounds).filter(r=>/^(National championship|Super Bowl|World Series)$/.test(r.name)).flatMap(r=>r.games).find(c=>c?.done);
- const b={title:B.title,series:!!B.series,groups:groups.filter(g=>g.rounds.some(r=>r.games.some(c=>c))),live:list.some(c=>c.state==='in'),champ:fin?.s.find(x=>x.win)?.name||''};
- S.br[t.key]={got:Date.now(),b};return b}
+ const fin=groups.flatMap(g=>g.rounds).filter(r=>/^(National championship|Super Bowl|World Series|Tournament final)$/.test(r.name)).flatMap(r=>r.games).find(c=>c?.done);
+ const b={title:B.title,won:B.infer?'won the tournament':'won it all',series:!!B.series,groups:groups.filter(g=>g.rounds.some(r=>r.games.some(c=>c))),live:list.some(c=>c.state==='in'),champ:fin?.s.find(x=>x.win)?.name||''};
+ S.br[key]={got:Date.now(),b};return b}
 function bracketView(t,b){const has=g=>g.rounds.some(r=>r.games.some(c=>c?.s.some(x=>x.id===t.id))),busy=g=>g.rounds.some(r=>r.games.some(c=>c?.state==='in'));
  const late=b.groups.find(g=>g.name==='Final Four'&&g.rounds[0].games.some(c=>c?.s.some(x=>x.real)));
  const pick=b.groups.length>3,sel=pick?b.groups.find(g=>g.name===S.grp[t.key])||late||b.groups.find(g=>has(g)&&g.name!=='Opening games')||b.groups.find(busy)||b.groups[0]:null;
- const card=c=>{if(!c)return `<div class="gm"><div class="bt"><span class="soft">TBD</span></div><div class="bt"><span class="soft">TBD</span></div></div>`;
+ const card=c=>{if(c?.gap)return '<div class="gm" style="visibility:hidden" aria-hidden="true"></div>';if(!c)return `<div class="gm"><div class="bt"><span class="soft">TBD</span></div><div class="bt"><span class="soft">TBD</span></div></div>`;
   const when=new Date(c.date).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+(c.tbd?'':', '+new Date(c.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
   const foot=c.state==='in'?`<b class="lv">Live</b> ${esc(c.game?c.game+', ':'')}${esc(c.detail)}`:c.state==='pre'?esc([when,c.tv].filter(Boolean).join(', ')):c.state==='mid'?`${esc(c.game)}. Next: ${esc(when)}`:b.series?esc(c.game):esc(c.detail);
-  return `<div class="gm ${c.state==='in'?'on':''}">${c.s.map(x=>`<div class="bt ${x.id===t.id?'me':''} ${c.done&&x.win?'w':c.done?'x':''}">${x.seed?`<i>${x.seed}</i>`:''}<span>${esc(x.name)} <small>${esc(x.rec)}</small></span><b>${esc(x.score??'')}</b></div>`).join('')}<p>${foot}${c.sub?`<br>${esc(c.sub)}`:''}</p></div>`};
- const strip=g=>`${b.groups.length>1&&!pick?`<h3>${esc(g.name)}</h3>`:''}<div class="bk ${g.name==='Opening games'?'flat':''}" tabindex="0" role="group" aria-label="${esc(g.name)} bracket" data-bk="${esc(t.key+g.name)}">${g.rounds.map(r=>`<div class="rd">${r.name===g.name?'':`<h4>${esc(r.name)}</h4>`}<div>${r.games.map(card).join('')}</div></div>`).join('')}</div>`;
- return `<section class="wide" id="bracket"><h2>${esc(b.title)}</h2>${b.champ?`<p><b>${esc(b.champ)} won it all.</b></p>`:''}${b.series?'<p class="soft">The big number is games won in the series.</p>':''}
+  return `<div class="gm ${c.state==='in'?'on':''}">${c.s.map(x=>`<div class="bt ${x.id===t.id?'me':''} ${c.done&&x.win?'w':c.done?'x':''}">${x.seed&&!x.hide?`<i>${x.seed}</i>`:''}<span>${esc(x.name)} <small>${esc(x.rec)}</small></span><b>${esc(x.score??'')}</b></div>`).join('')}<p>${foot}${c.sub?`<br>${esc(c.sub)}`:''}</p></div>`};
+ const strip=g=>`${b.groups.length>1&&!pick?`<h3>${esc(g.name)}</h3>`:''}<div class="bk ${g.name==='Opening games'?'flat':''}" tabindex="0" role="group" aria-label="${esc(g.name)} bracket" data-bk="${esc(t.key+b.title+g.name)}">${g.rounds.map(r=>`<div class="rd">${g.rounds.length===1&&b.groups.length>1?'':`<h4>${esc(r.name)}</h4>`}<div>${r.games.map(card).join('')}</div></div>`).join('')}</div>`;
+ return `<section class="wide bracket"><h2>${esc(b.title)}</h2>${b.champ?`<p><b>${esc(b.champ)} ${b.won}.</b></p>`:''}${!b.champ&&b.groups.some(g=>g.rounds.some(r=>r.games.some(c=>c?.s.some(x=>x.hide))))?'<p class="soft">No seed number means the team tied in the standings and its exact seed isn’t confirmed.</p>':''}${b.series?'<p class="soft">The big number is games won in the series.</p>':''}
  ${pick?`<div class="pk">${b.groups.map(g=>`<button data-grp="${esc(g.name)}" aria-pressed="${g===sel}">${esc(g.name)}${busy(g)?' <b class="lv">Live</b>':''}</button>`).join('')}</div>${strip(sel)}`:b.groups.map(strip).join('')}</section>`}
 async function team(t){const base=`site/v2/sports/${t.path}/`;
  const [news,stand,...sch]=await Promise.allSettled([get(base+`news?team=${t.id}&limit=50`),get(`v2/sports/${t.path}/standings${t.query}`),...seasons(t).map(([y,k])=>get(base+`teams/${t.id}/schedule?season=${y}&seasontype=${k}`))]);
@@ -204,7 +218,8 @@ async function team(t){const base=`site/v2/sports/${t.path}/`;
  const want=[...games.filter(g=>g.state==='in'||(g.state==='pre'&&!g.off&&new Date(g.date)<Date.now()&&Date.now()-new Date(g.date)<864e5)),...games.filter(g=>g.done&&!g.off).slice(-3)];
  await Promise.allSettled(want.map(async g=>{const x=await detail(t,g.id);S.games[t.key+g.id]=x;if(x.game){const i=games.findIndex(y=>y.id===g.id);const n=x.game;games[i]={...g,state:n.state,done:n.done,detail:n.detail||g.detail,us:{...g.us,rec:n.us.rec||g.us.rec,score:n.us.score??g.us.score,win:n.us.win,line:n.us.line},them:{...g.them,rec:n.them.rec||g.them.rec,score:n.them.score??g.them.score,win:n.them.win,line:n.them.line}}}}));
  const n=next(d);if(n)try{d.pre=await preview(t,n)}catch{}
- try{d.br=await bracket(t,d.po&&Object.fromEntries(d.po.conf.flatMap(c=>c.teams).filter(x=>x.seed<8).map(x=>[x.id,x.seed])))}catch{d.br=S.br[t.key]?.b||null}
+ const seeds=d.po&&Object.fromEntries(d.po.conf.flatMap(c=>c.teams).filter(x=>x.seed<8).map(x=>[x.id,x.seed])),sites=t.site==='mens-college-basketball'?[t.site,'bigten']:[t.site];
+ d.br=(await Promise.all(sites.map(k=>bracket(t,k,seeds,d.table?.rows).catch(()=>S.br[t.key+k]?.b)))).filter(Boolean);
  return d}
 
 async function load(){if(busy)return;busy=true;$('#status').textContent='Updating…';
@@ -214,7 +229,7 @@ async function load(){if(busy)return;busy=true;$('#status').textContent='Updatin
  const clock=x=>new Date(x).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
  $('#status').textContent=S.saved?`Saved scores from ${clock(S.saved)}`:ok===TEAMS.length?`Updated ${clock(S.at)}`:ok?`Updated ${clock(S.at)}, some teams didn’t load`:S.at?`Couldn’t update. Showing ${clock(S.at)}`:'Couldn’t reach the scores';
  busy=false;const v=$('video');if(!v||v.paused||v.ended)draw();
- clearTimeout(timer);timer=setTimeout(()=>document.hidden||load(),TEAMS.some(t=>S.data[t.key]?.games.some(g=>g.state==='in'))?30000:TEAMS.some(t=>S.data[t.key]?.br?.live)?60000:300000)}
+ clearTimeout(timer);timer=setTimeout(()=>document.hidden||load(),TEAMS.some(t=>S.data[t.key]?.games.some(g=>g.state==='in'))?30000:TEAMS.some(t=>S.data[t.key]?.br?.some(b=>b.live))?60000:300000)}
 
 const day=(g,o)=>new Date(g.date).toLocaleDateString([],o||{month:'short',day:'numeric'}),time=g=>g.tbd?'Time TBD':new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 const vs=g=>(g.neutral?'vs ':g.us.home?'vs ':'at ')+(g.them.rank?'#'+g.them.rank+' ':'')+g.them.name;
@@ -224,7 +239,7 @@ const espn=(t,g)=>`https://www.espn.com/${t.site}/game/_/gameId/${encodeURICompo
 function field(t,home){const d=S.data[t.key];const title=home?`<h2 class="tm"><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2 class="tm">${esc(t.name)}</h2>`;
  if(!d)return `<section class="field ${t.key}"><div class="in">${title}<p>Scores for this team didn’t load. Try Refresh.</p></div></section>`;
  const g=last(d),n=next(d),row=(x,o)=>`<div class="${g.done&&!x.win&&o.win?'lost':''}">${x.rank?'#'+x.rank+' ':''}${esc(x.name)}${x===g.us||x.rec?` <small>${esc(x===g.us?d.record:x.rec)}</small>`:''}</div><div class="num ${g.done&&!x.win&&o.win?'lost':''}">${esc(x.score??'–')}</div>`;
- return `<section class="field ${t.key}"><div class="in"><div class="top">${title}${d.record?`<span class="num rc">${esc(d.record)}</span>`:''}<p>${esc([d.place,d.po?`No. ${mine(d.po,t).me.seed} seed`:''].filter(Boolean).join(', '))}</p></div><div class="duo"><div>${g?`<p class="lab">${g.state==='in'?'Live now: '+esc(g.detail):`${g.us.win?'Won':g.them.win?'Lost':'Final'} ${day(g,{weekday:'long',month:'long',day:'numeric'})}`}</p><div class="score">${g.us.home?row(g.them,g.us)+row(g.us,g.them):row(g.us,g.them)+row(g.them,g.us)}</div>${home?`<a class="btn" href="#${t.key}">Recap, standings and more</a>${d.br?`<a class="btn" href="#${t.key}">${esc(d.br.title)}${d.br.live?': live now':''}</a>`:''}`:''}`:'<p>No games played yet this season.</p>'}</div>
+ return `<section class="field ${t.key}"><div class="in"><div class="top">${title}${d.record?`<span class="num rc">${esc(d.record)}</span>`:''}<p>${esc([d.place,d.po?`No. ${mine(d.po,t).me.seed} seed`:''].filter(Boolean).join(', '))}</p></div><div class="duo"><div>${g?`<p class="lab">${g.state==='in'?'Live now: '+esc(g.detail):`${g.us.win?'Won':g.them.win?'Lost':'Final'} ${day(g,{weekday:'long',month:'long',day:'numeric'})}`}</p><div class="score">${g.us.home?row(g.them,g.us)+row(g.us,g.them):row(g.us,g.them)+row(g.them,g.us)}</div>${home?`<a class="btn" href="#${t.key}">Recap, standings and more</a>${(b=>b?`<a class="btn" href="#${t.key}">${esc(b.title)}${b.live?': live now':''}</a>`:'')(d.br?.find(b=>b.live)||d.br?.[0])}`:''}`:'<p>No games played yet this season.</p>'}</div>
  <div class="next">${n?`<p class="lab">Next game</p><p class="num">${esc(vs(n))}${(x=>x?` <small>${esc(x)}</small>`:'')(d.pre?.rec?.[1]||n.them.rec)}</p><p>${day(n,{weekday:'long',month:'long',day:'numeric'})}, ${time(n)}</p><p>${esc([n.where,n.tv].filter(Boolean).join(' · '))}</p>${n.note?`<p>${esc(n.note)}</p>`:''}${home&&d.pre?`<a class="btn" href="#${t.key}">Matchup preview</a>`:''}`:'<p class="lab">Next game</p><p>Nothing on the schedule yet.</p>'}</div></div></div></section>`}
 function recap(t,g){const raw=S.games[t.key+g.id],clips=(S.data[t.key].clips||[]).filter(c=>c.title.includes(g.them.full)&&Math.abs(new Date(c.at)-new Date(g.date)-9e6)<864e5);
  const x=clips.length&&raw!=='wait'?{...raw,vids:[...clips,...(raw?.vids||[])]}:raw,len=s=>s?`${Math.floor(s/60)}:${String(Math.round(s%60)).padStart(2,'0')}`:'';
@@ -250,8 +265,8 @@ function page(t){const d=S.data[t.key];if(!d)return field(t);
  const past=d.games.filter(g=>g.done||g.state==='in').reverse(),soon=d.games.filter(g=>g.state==='pre'&&new Date(g.date)>Date.now()-144e5);
  const g=past.find(x=>x.id===S.open[t.key])||last(d);
  const list=(a,k,f)=>(S.all[t.key+k]?a:a.slice(0,6)).map(f).join('')+(a.length>6&&!S.all[t.key+k]?`<button class="more" data-all="${t.key+k}">Show all ${a.length}</button>`:'');
- return field(t)+`<div class="in cols">${d.br?.live?bracketView(t,d.br):''}${live(d)?'':ahead(t,d)}${d.br&&!d.br.live?bracketView(t,d.br):''}${g?`<section class="wide" id="recap"><h2>Recap: ${esc(vs(g))}, ${day(g)}</h2>${recap(t,g)}</section>`:''}${live(d)?ahead(t,d):''}
- ${d.po&&!d.br?picture(t,d.po):''}
+ return field(t)+`<div class="in cols">${(d.br||[]).filter(b=>b.live).map(b=>bracketView(t,b)).join('')}${live(d)?'':ahead(t,d)}${(d.br||[]).filter(b=>!b.live).map(b=>bracketView(t,b)).join('')}${g?`<section class="wide" id="recap"><h2>Recap: ${esc(vs(g))}, ${day(g)}</h2>${recap(t,g)}</section>`:''}${live(d)?ahead(t,d):''}
+ ${d.po&&!d.br?.length?picture(t,d.po):''}
  <section><h2>${esc(d.table?.name||'')} standings</h2>${standings(t,d)}</section>
  <section class="news"><h2>Headlines</h2>${d.news.map(n=>`<a href="${safe(n.url)}"><b>${esc(n.title)}</b><br><span class="soft">${n.at?new Date(n.at).toLocaleDateString([],{month:'short',day:'numeric'}):''}</span></a>`).join('')||'<p>No headlines right now.</p>'}</section>
  <section><h2>Results</h2><p class="soft">Pick a game to see its recap.</p>${list(past,'p',g=>`<button class="g" data-game="${esc(g.id)}"><small>${day(g)}</small><span>${esc(vs(g))}</span><b>${g.off?esc(g.detail):`${g.state==='in'?'Live':g.us.win?'W':g.them.win?'L':'T'} ${esc(g.us.score)}–${esc(g.them.score)}`}</b></button>`)||'<p>No results yet.</p>'}</section>
