@@ -60,6 +60,7 @@ h4{margin:0 0 8px;font-size:16px;font-weight:600}.gm{border:1px solid var(--line
 .lv{color:light-dark(#b3191f,#ff8a8a)}.bk.flat .rd>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,236px),1fr))}.pk{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;margin-top:8px}.pk button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:none}.pk [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .sc{padding-block:26px 36px}.sc h2{font-size:32px}.sc section{margin-top:28px}.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.bar button,.bar input{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}.bar [aria-pressed=true]{background:var(--ink);color:var(--bg)}.bar [hidden]{display:none}
 .bar label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px;margin-top:12px;align-items:start}a.gm{color:inherit;text-decoration:none}a.gm:hover{border-color:var(--ink)}
+.yt iframe{width:100%;max-width:860px;aspect-ratio:16/9;border:0;display:block;background:#000;margin-top:8px}#preview h3{margin:18px 0 8px}#preview .vids+p{margin:10px 0 18px}
 #preview .btn{background:var(--f);color:var(--t)!important;margin-bottom:6px}
 footer{border-top:1px solid var(--line);padding-block:20px;color:var(--soft);font-size:14px}
 @media(max-width:720px){.top p{margin-left:0;width:100%}.duo,.cols{grid-template-columns:minmax(0,1fr)}.po,.pv{grid-template-columns:minmax(0,1fr)}.g{grid-template-columns:74px minmax(0,1fr) auto}th,td{padding-inline:5px}}
@@ -79,7 +80,7 @@ const TEAMS=[
  {key:'tigers',name:'Detroit Tigers',tab:'Tigers',path:'baseball/mlb',site:'mlb',id:'6',mlb:116,query:'?level=3',cols:'mlb'}];
 const $=q=>document.querySelector(q), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const safe=u=>/^https:\/\//.test(u||'')?esc(u):'#';
-const S={data:{},games:{},open:{},all:{},saved:null,video:null,pre:{},br:{},grp:{},days:{},day:null,live:false}; window.BOARD=S;
+const S={data:{},games:{},open:{},all:{},saved:null,video:null,pre:{},br:{},grp:{},days:{},day:null,live:false,yts:null,yt:null}; window.BOARD=S;
 let snap=null,busy=false,timer;
 
 async function get(url){const r=await fetch(API+url,{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(r.status);return r.json()}
@@ -205,7 +206,16 @@ function bracketView(t,b){const has=g=>g.rounds.some(r=>r.games.some(c=>c?.s.som
  const strip=g=>`${b.groups.length>1&&!pick?`<h3>${esc(g.name)}</h3>`:''}<div class="bk ${g.name==='Opening games'?'flat':''}" tabindex="0" role="group" aria-label="${esc(g.name)} bracket" data-bk="${esc(t.key+b.title+g.name)}">${g.rounds.map(r=>`<div class="rd">${g.rounds.length===1&&b.groups.length>1?'':`<h4>${esc(r.name)}</h4>`}<div>${r.games.map(card).join('')}</div></div>`).join('')}</div>`;
  return `<section class="wide bracket"><h2>${esc(b.title)}</h2>${b.champ?`<p><b>${esc(b.champ)} ${b.won}.</b></p>`:''}${!b.champ&&b.groups.some(g=>g.rounds.some(r=>r.games.some(c=>c?.s.some(x=>x.hide))))?'<p class="soft">No seed number means the team tied in the standings and its exact seed isn’t confirmed.</p>':''}${b.series?'<p class="soft">The big number is games won in the series.</p>':''}
  ${pick?`<div class="pk">${b.groups.map(g=>`<button data-grp="${esc(g.name)}" aria-pressed="${g===sel}">${esc(g.name)}${busy(g)?' <b class="lv">Live</b>':''}</button>`).join('')}</div>${strip(sel)}`:b.groups.map(strip).join('')}</section>`}
-async function team(t){const base=`site/v2/sports/${t.path}/`;
+// Lions videos found by the helper in .github/workflows/videos.yml, which saves its list on the "data" branch.
+async function loadVideos(){if(Date.now()-(S.yts?.got||0)<9e5)return;try{const r=await fetch('https://raw.githubusercontent.com/NRHSports/michigan-sports/data/videos.json',{signal:AbortSignal.timeout(1e4)});if(r.ok)S.yts={got:Date.now(),list:(await r.json()).videos.filter(v=>/^[\w-]{11}$/.test(v.id))}}catch{}}
+const SKIP=/press conference|meet with the media|madden|simulation|full game|#shorts|every (throw|touch|carry)/i;
+const between=(v,a,b)=>{const t=+new Date(v.at);return t>a&&t<b},names=(v,g)=>v.title.includes(g.them.name)||(/NFC North/i.test(v.title)&&/^(Bears|Packers|Vikings)$/.test(g.them.name));
+function previewVids(d,n){const k=+new Date(n.date),prev=d.games.filter(g=>g.done&&+new Date(g.date)<k).at(-1),from=Math.max(k-8*864e5,prev?+new Date(prev.date)+108e5:0),rank=v=>/game preview/i.test(v.title)&&v.from==='NFL'?0:v.from==='NFL Network'?1:2;
+ return(S.yts?.list||[]).filter(v=>between(v,from,k)&&names(v,n)&&!SKIP.test(v.title)&&!/highlights|sights and sounds|reaction to|win over/i.test(v.title)).sort((a,b)=>rank(a)-rank(b)||new Date(b.at)-new Date(a.at)).slice(0,8)}
+const highlightVids=g=>{const k=+new Date(g.date);return(S.yts?.list||[]).filter(v=>between(v,k+72e5,k+5*864e5)&&v.title.includes(g.them.name)&&/highlights|sights and sounds|reaction/i.test(v.title)&&!SKIP.test(v.title)).sort((a,b)=>/highlights/i.test(b.title)-/highlights/i.test(a.title)||b.embed-a.embed).slice(0,6)};
+function ytList(t,l,where){const on=S.yt?.where===where&&l.find(v=>v.id===S.yt.id);if(!l.length)return '';
+ return `${on?`<div class="yt"><iframe title="${esc(on.title)}" src="https://www.youtube.com/embed/${on.id}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><p><button class="more" data-ytclose="1">Close video</button> &nbsp; <a href="https://www.youtube.com/watch?v=${on.id}">Open in YouTube</a></p></div>`:''}<div class="vids ${t.key}">${l.map(v=>{const b=`<i></i><span><b>${esc(v.title)}</b><br><span class="soft">${esc(v.from)}${v.embed?'':', opens YouTube'}</span></span>`;return v.embed?`<button class="vid" data-yt="${v.id}" data-where="${where}">${b}</button>`:`<a class="vid" href="https://www.youtube.com/watch?v=${v.id}">${b}</a>`}).join('')}</div>`}
+async function team(t){if(t.site==='nfl')await loadVideos();const base=`site/v2/sports/${t.path}/`;
  const [news,stand,...sch]=await Promise.allSettled([get(base+`news?team=${t.id}&limit=50`),get(`v2/sports/${t.path}/standings${t.query}`),...seasons(t).map(([y,k])=>get(base+`teams/${t.id}/schedule?season=${y}&seasontype=${k}`))]);
  if(!sch.some(r=>r.status==='fulfilled'))throw Error('schedule');
  const m=new Map();sch.forEach(r=>(r.value?.events||[]).forEach(e=>{const g=game(e,t.id);if(g)m.set(g.id,g)}));
@@ -231,7 +241,7 @@ async function load(){if(busy)return;busy=true;$('#status').textContent='Updatin
  else if(!Object.keys(S.data).length){try{snap=await(await fetch('snapshot.json')).json();S.data=snap.data;S.games=snap.games;S.saved=snap.at}catch{}}
  const clock=x=>new Date(x).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
  $('#status').textContent=S.saved?`Saved scores from ${clock(S.saved)}`:ok===TEAMS.length?`Updated ${clock(S.at)}`:ok?`Updated ${clock(S.at)}, some teams didn’t load`:S.at?`Couldn’t update. Showing ${clock(S.at)}`:'Couldn’t reach the scores';
- busy=false;const v=$('video');if(!v||v.paused||v.ended)draw();
+ busy=false;const v=$('video');if((!v||v.paused||v.ended)&&!$('.yt'))draw();
  clearTimeout(timer);timer=setTimeout(()=>document.hidden||load(),TEAMS.some(t=>S.data[t.key]?.games.some(g=>g.state==='in'))?30000:TEAMS.some(t=>S.data[t.key]?.br?.some(b=>b.live))?60000:300000)}
 
 const day=(g,o)=>new Date(g.date).toLocaleDateString([],o||{month:'short',day:'numeric'}),time=g=>g.tbd?'Time TBD':new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
@@ -241,7 +251,7 @@ const find=q=>'https://www.youtube.com/results?search_query='+encodeURIComponent
 // The NFL titles its videos "Away vs Home ... 2026 ... Week 17", so searching in that form puts the official ones on top.
 const nfl=(g,what)=>{const d=new Date(g.date),y=d.getFullYear()-(d.getMonth()<7?1:0),a=g.us.home?[g.them,g.us]:[g.us,g.them];return what==='preview'?`${a[0].full} vs ${a[1].full} ${y} ${g.week} Game Preview NFL`:`${a[0].full} vs ${a[1].full} Game Highlights ${y} NFL Season ${g.week}`};
 const yt=(t,g)=>find(t.site==='nfl'?nfl(g,'highlights'):`${t.name} vs ${g.them.name} highlights ${day(g,{month:'long',day:'numeric',year:'numeric'})}`);
-const nflVideos=n=>{const d=new Date(n.date),y=d.getFullYear()-(d.getMonth()<7?1:0);return `<p><a class="btn" href="${find(nfl(n,'preview'))}">NFL game preview video</a><a class="btn" href="${find(`NFL Network ${n.us.name} ${n.them.name} preview Good Morning Football ${y} ${n.week}`)}">NFL Network previews</a></p><p class="soft">These open YouTube. The official video is usually at or near the top.</p>`};
+const nflVideos=(t,d,n)=>{const l=previewVids(d,n);if(l.length)return `<h3>Video previews</h3>${ytList(t,l,'pre')}<p><a href="${find(nfl(n,'preview'))}">Find more previews on YouTube</a></p>`;const k=new Date(n.date),y=k.getFullYear()-(k.getMonth()<7?1:0);return `<p><a class="btn" href="${find(nfl(n,'preview'))}">NFL game preview video</a><a class="btn" href="${find(`NFL Network ${n.us.name} ${n.them.name} preview Good Morning Football ${y} ${n.week}`)}">NFL Network previews</a></p><p class="soft">These open YouTube. The official video is usually at or near the top.</p>`};
 const espn=(t,g)=>`https://www.espn.com/${t.site}/game/_/gameId/${encodeURIComponent(g.id)}`;
 function field(t,home){const d=S.data[t.key];const title=home?`<h2 class="tm"><a href="#${t.key}">${esc(t.name)}</a></h2>`:`<h2 class="tm">${esc(t.name)}</h2>`;
  if(!d)return `<section class="field ${t.key}"><div class="in">${title}<p>Scores for this team didn’t load. Try Refresh.</p></div></section>`;
@@ -253,7 +263,7 @@ function recap(t,g){const raw=S.games[t.key+g.id],clips=(S.data[t.key].clips||[]
  const n=Math.max(g.us.line?.length||0,g.them.line?.length||0),sides=g.us.home?[g.them,g.us]:[g.us,g.them];
  const line=n?`<div class="scroll"><table><tr><th>Team</th>${Array.from({length:n},(_,i)=>`<th>${i+1}</th>`).join('')}<th>Total</th></tr>${sides.map(s=>`<tr><td>${esc(s.abbr||s.name)}</td>${Array.from({length:n},(_,i)=>`<td>${esc(s.line[i]??'')}</td>`).join('')}<td><b>${esc(s.score)}</b></td></tr>`).join('')}</table></div>`:'';
  const v=S.video&&x?.vids?.find(v=>v.src===S.video);
- return `${v?`<video controls autoplay playsinline src="${safe(v.src)}"></video>`:''}${x?.vids?.length?`<div class="vids ${t.key}">${x.vids.slice(0,S.all[t.key+'v']?99:6).map(v=>{const b=`<i></i><span><b>${esc(v.title)}</b><br><span class="soft">${len(v.secs)}</span></span>`;return S.saved||!v.src?`<a class="vid" href="${v.web?safe(v.web):espn(t,g)}">${b}</a>`:`<button class="vid" data-video="${safe(v.src)}">${b}</button>`}).join('')}</div>${x.vids.length>6&&!S.all[t.key+'v']?`<button class="more" data-all="${t.key}v">Show all ${x.vids.length} videos</button>`:''}`:`<p>${x===undefined&&S.saved?'Videos for this game aren’t in the saved copy.':x==='wait'?'Looking for video…':'No video posted here for this game.'}</p>`}
+ return `${v?`<video controls autoplay playsinline src="${safe(v.src)}"></video>`:''}${x?.vids?.length?`<div class="vids ${t.key}">${x.vids.slice(0,S.all[t.key+'v']?99:6).map(v=>{const b=`<i></i><span><b>${esc(v.title)}</b><br><span class="soft">${len(v.secs)}</span></span>`;return S.saved||!v.src?`<a class="vid" href="${v.web?safe(v.web):espn(t,g)}">${b}</a>`:`<button class="vid" data-video="${safe(v.src)}">${b}</button>`}).join('')}</div>${x.vids.length>6&&!S.all[t.key+'v']?`<button class="more" data-all="${t.key}v">Show all ${x.vids.length} videos</button>`:''}`:t.site==='nfl'&&highlightVids(g).length?ytList(t,highlightVids(g),'post'):`<p>${x===undefined&&S.saved?'Videos for this game aren’t in the saved copy.':x==='wait'?'Looking for video…':'No video posted here for this game.'}</p>`}
  <p style="margin:12px 0 18px"><a href="${yt(t,g)}">Find highlights on YouTube</a> &nbsp; <a href="${espn(t,g)}">Full box score</a>${x?.story?.url?` &nbsp; <a href="${safe(x.story.url)}">Read: ${esc(x.story.title)}</a>`:''}</p>${line}`}
 function standings(t,d){const T=d.table;if(!T)return '<p>Standings didn’t load.</p>';
  const C={nfl:[['W','w'],['L','l'],['T','t'],['Pct','pct'],['Diff','diff'],['Streak','strk']],mlb:[['W','w'],['L','l'],['Pct','pct'],['GB','gb'],['Diff','diff'],['Streak','strk']],college:[['Conf','conf'],['Overall','all'],['Streak','strk']]}[t.cols].filter(c=>T.rows.some(r=>r[c[1]]!==''));
@@ -266,7 +276,7 @@ function ahead(t,d){const n=next(d),p=d.pre;if(!n||!p)return '';const A=n.us.nam
  const hurt=(l,name)=>`<div><h3>${esc(name)} injuries</h3>${l.map(x=>`<div class="sd"><b>${esc(x.p)}</b><span>${esc(x.n)}</span><small>${esc([x.s,x.w].filter(Boolean).join(', '))}</small></div>`).join('')||'<p class="soft">None listed.</p>'}</div>`;
  return `<section class="wide ${t.key}" id="preview"><h2>Preview: ${esc(vs(n))}, ${day(n,{weekday:'long',month:'short',day:'numeric'})}</h2>
  ${p.title?`<p><b>${esc(p.title)}</b></p><p>${esc(p.text)}</p>`:''}<p>${p.url?`<a href="${safe(p.url)}">Read the full preview</a> &nbsp; `:''}${p.vid?`<a href="${safe(p.vid.url)}">Watch: ${esc(p.vid.title)}</a>`:''}</p>
- ${t.site==='nfl'?nflVideos(n):''}
+ ${t.site==='nfl'?nflVideos(t,d,n):''}
  ${p.chance!=null?`<div class="odds"><span>${esc(A)} ${p.chance}%</span><span>${esc(B)} ${100-p.chance}%</span><div><i style="width:${p.chance}%"></i></div><small class="soft">Chance to win, by ESPN’s prediction</small></div>`:''}
  <div class="pv">${rows?cmp(rows,'How they compare'):''}${lead?cmp(lead,'Players to watch'):''}${p.hurt[0].length||p.hurt[1].length?hurt(p.hurt[0],A)+hurt(p.hurt[1],B):''}</div></section>`}
 function page(t){const d=S.data[t.key];if(!d)return field(t);
@@ -322,7 +332,7 @@ function draw(){const t=cur(),was=Object.fromEntries([...document.querySelectorA
  $('#main').innerHTML=t?page(t):[...TEAMS].sort((a,b)=>{const k=x=>{const d=S.data[x.key];if(!d)return 9e15;if(live(d))return 0;const n=next(d);return n?+new Date(n.date):8e15};return k(a)-k(b)}).map(t=>field(t,true)).join('');
  document.querySelectorAll('[data-bk]').forEach(x=>{const k=x.dataset.bk,now=x.querySelector('.on')||[...x.querySelectorAll('.rd')].find(r=>r.querySelector('.gm:not(:has(.w))'));x.scrollLeft=k in was?was[k]:now?Math.max(0,now.closest('.rd').offsetLeft-x.offsetLeft-20):0});
  const v=$('video');if(v)v.onerror=()=>{const x=Object.values(S.games).flatMap(g=>g.vids||[]).find(x=>x.src===S.video);S.video=null;const p=document.createElement('p');p.innerHTML=`This video won’t play here. <a href="${safe(x?.web)}">Watch it on the league’s site</a>`;v.replaceWith(p)}}
-addEventListener('hashchange',()=>{S.video=null;draw();scrollTo(0,0);if(onScores()){S.day=null;S.live=false;listDay();loadDay()}});
+addEventListener('hashchange',()=>{S.video=null;S.yt=null;draw();scrollTo(0,0);if(onScores()){S.day=null;S.live=false;listDay();loadDay()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;loadDay();if(Date.now()-(S.at||0)>60000)load()});
 $('#refresh').onclick=()=>{load();loadDay(true)};
 $('#main').addEventListener('change',e=>{if(e.target.id==='pick'&&/^\d{4}-\d\d-\d\d$/.test(e.target.value))goDay(e.target.value)});
@@ -332,7 +342,9 @@ $('#main').onclick=async e=>{const b=e.target.closest('button'),t=cur();if(!b)re
  if(D.all){S.all[D.all]=1;draw()}
  if(D.grp){S.grp[t.key]=D.grp;draw()}
  if(D.video){S.video=D.video;draw();$('video')?.scrollIntoView({block:'center'})}
- if(D.game){S.open[t.key]=D.game;S.video=null;S.all[t.key+'v']=0;const k=t.key+D.game;const need=!S.games[k]&&!S.saved;if(need)S.games[k]='wait';draw();$('#recap').scrollIntoView();
+ if(D.yt){S.yt={id:D.yt,where:D.where};S.video=null;draw();$('.yt')?.scrollIntoView({block:'center'})}
+ if(D.ytclose){S.yt=null;draw()}
+ if(D.game){S.open[t.key]=D.game;S.video=null;S.yt=null;S.all[t.key+'v']=0;const k=t.key+D.game;const need=!S.games[k]&&!S.saved;if(need)S.games[k]='wait';draw();$('#recap').scrollIntoView();
   if(need){try{const x=await detail(t,D.game);S.games[k]=x;const g=S.data[t.key].games.find(g=>g.id===D.game);if(g&&x.game){g.us.line=x.game.us.line;g.them.line=x.game.them.line}}catch{S.games[k]=null}draw()}}};
 draw();load();loadDay();
 }

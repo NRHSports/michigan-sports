@@ -1,0 +1,32 @@
+# Finds new Lions videos every two hours and saves the list on the "data" branch, which the app reads.
+name: Find Lions videos
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/videos.mjs', '.github/workflows/videos.yml']
+permissions:
+  contents: write
+concurrency: videos
+jobs:
+  videos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data
+      - run: node scripts/videos.mjs data/videos.json
+      - name: Save the list if it changed
+        working-directory: data
+        run: |
+          git add videos.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update video list'
+          git push
